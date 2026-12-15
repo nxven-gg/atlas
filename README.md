@@ -1,10 +1,10 @@
 # ATLAS
 
-An installable 3D driving prototype for Malaysia. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
+[Open ATLAS](https://nxven-gg.github.io/atlas/) to search for a destination or pick it on the map. The installable web app provides live GPS guidance for drives in Malaysia. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
 
 [Phone preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
-![ATLAS sample drive in Kuala Lumpur](docs/desktop.png)
+![Lane guidance on a calculated Kuala Lumpur route, tested using simulated GPS](docs/desktop.png)
 
 ## Run locally
 
@@ -15,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Open the address printed by Vite. The app starts with a labelled Kuala Lumpur demonstration. Choose **Start demo** to drive the fictional 2.9 km Bukit Bintang to KLCC Park route without GPS. Tap **1×** to cycle through playback speeds up to 16×. You can pause, resume and stop.
+Open the address printed by Vite. The starting map shows central Kuala Lumpur until you grant location access. The map recenters on your position when a fix is available.
 
 To run a production build with offline support, use the following commands.
 
@@ -30,12 +30,12 @@ Open the preview URL in a browser. Serve the files over HTTP on localhost or HTT
 
 ## Plan a drive
 
-1. Tap the magnifying glass or **Where to?**. Enter a destination, such as KL Sentral, press Search or Enter, then select a result. Decimal coordinates such as `3.1343, 101.6864` also work.
-2. Tap **Use my location** to request GPS permission, or search for a starting point in **From**. You can swap the points and reopen recent destinations.
-3. Choose **Preview route**. Tap the instruction card or trip estimate to see directions. Expand the minimap to fit the whole route or follow the vehicle.
-4. Tap the play icon for **Simulate route** to explore the calculated path. For device location, choose **Start GPS** and grant permission. The header shows simulation, GPS accuracy or a status message. The square button ends the drive.
+1. Tap **Use my location** to request GPS permission. You can also set both endpoints manually. Tap a place on the map or open **Where to?** and enter an address, landmark or coordinates like `3.1343, 101.6864`.
+2. Select a result. Choose **Route from my location** for GPS, or enter **From** and tap **Preview route**. To set either point visually, select its field and choose it on the map. **Home**, **Work** and the stars beside search results save places locally.
+3. Check the turn card or tap it for the full directions. Expand the minimap to fit the whole route or follow the vehicle. **Start GPS** follows the device, requests a screen wake lock on supporting devices and recalculates when you leave the route. **End** returns to the home map.
+4. To explore a calculated route before travelling, tap the play icon. The simulation badge stays visible. Tap the playback rate for speeds up to 16×. **Settings → Practice drive** opens a separate fictional route for offline controls practice.
 
-The blue ribbon follows the route. Lane arrows show the routing provider's recommendation in blue, other valid options in white and remaining lanes in grey. If the provider omits lane details, ATLAS shows **Lane information unavailable**. A missing speed reading is shown as a dash. The camera follows the matched path. GPS cannot establish the driver's exact lane.
+The blue ribbon follows the route. Cyan tiles highlight recommended lanes, white arrows show other valid options, and grey arrows show the remaining directions. Lane count and turn arrows depend on coverage. The vehicle illustrates the route through the lanes. GPS cannot determine the exact lane you occupy. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
 ## Personalize the drive
 
@@ -46,7 +46,7 @@ The blue ribbon follows the route. Lane arrows show the routing provider's recom
 
 Voice Studio accepts MP3, WAV and MP4 with browser-decodable audio. Clips must be between 0.05 seconds and 5 minutes, up to 24 MB per file. A pack can contain up to 40 MB of assigned audio before JSON encoding. **Exports contain the full original recordings plus trim points**, so review the whole recording before sharing.
 
-Preferences, vehicle choices, the eight most recent destinations, recordings and presets live in this browser's IndexedDB. Browser storage can be cleared or evicted. Back up important voice packs. Search queries, route endpoints and viewed map areas go to the configured services. ATLAS keeps uploaded audio local. See [provider and privacy details](ROUTING.md).
+Preferences, vehicle choices, favourites, Home, Work, the eight most recent destinations, recordings and presets live in this browser's IndexedDB. Browser storage can be cleared or evicted. Back up important voice packs. Search queries, route endpoints and viewed map areas go to the configured services. ATLAS keeps uploaded audio local. See [provider and privacy details](ROUTING.md).
 
 ## Install on a phone or desktop
 
@@ -55,14 +55,14 @@ Visit the deployed HTTPS URL with a trailing slash. Allow the first online load 
 - On iPhone, open in Safari, tap **Share → Add to Home Screen** and confirm.
 - On Android or desktop, use **Settings → Install ATLAS** when the browser offers installation, or the install option in Chrome or Edge.
 
-The production service worker stores the app, theme previews and the sample map locally. After activation the shell and demo work offline. Remote map tiles, online searches, routes and recalculation need connectivity. When tiles are unavailable the route can still be drawn as a simple outline. For an update, close all open ATLAS windows and reopen the app online.
+The production service worker stores the app, theme previews and the sample map locally. After activation the app shell and practice drive work offline. Remote map tiles, online searches, routes and recalculation need connectivity. When tiles are unavailable the route can still be drawn as a simple outline. For an update, close all open ATLAS windows and reopen the app online.
 
 ## Deploy to GitHub Pages
 
 1. Put the **contents** of this project at the root of a GitHub repository. Include `.github/workflows/pages.yml` and `package-lock.json`. Keep private files, dependency folders and archives out of the repository.
 2. Under **Settings → Pages**, select **GitHub Actions** as the source. See [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 3. Configure public build variables under **Settings → Secrets and variables → Actions → Variables** if overriding providers. The workflow reads `VITE_VALHALLA_CLIENT_ID`, `VITE_VALHALLA_URL`, `VITE_PHOTON_URL` and `VITE_MAP_STYLE`. All Vite values are public in the deployed app.
-4. GitHub Pages runs the Kuala Lumpur demo by default. Set `VITE_VALHALLA_URL` to enable live routing on Pages. Review [provider conditions](ROUTING.md) before public use. If using the FOSSGIS demo for an end-user app, identify your deployment and [notify the Valhalla maintainers](https://valhalla.github.io/valhalla/start/introduction/#public-demo-server) first.
+4. Routing uses the same defaults on Pages and localhost. Review [provider conditions](ROUTING.md) before wider use. The ATLAS deployment identifies itself in its routing requests and has a [public testing notice](https://github.com/valhalla/valhalla/discussions/6610). Identify a separate deployment with its own client ID and notice.
 5. Push to `main` or run **Actions → Publish ATLAS → Run workflow**. The workflow installs dependencies, tests, type-checks, builds and deploys `dist/`. Open the URL reported by the deployment, usually `https://<owner>.github.io/<repository>/`.
 
 Vite emits relative paths and the manifest and service worker are scoped to the site directory. You can also serve the contents of `dist/` directly at a static HTTPS origin. Keep its directory structure and attribution files intact. Rebuild after provider changes.
@@ -78,11 +78,11 @@ python tests/drive.py http://127.0.0.1:4174/ATLAS/
 python tests/voice.py http://127.0.0.1:4174/ATLAS/
 ```
 
-The drive test checks six viewport sizes, the smallest active header, controls, theme continuity, camera, vehicle persistence, the 2D map, subdirectory paths, installation assets, offline reload, failed offline search and simulated arrival. Voice tests cover trim timing, playback, presets, pack import and export, rejected files and the unavailable Web Audio state. The separate `npm test` suite uses deterministic fixtures for route decoding, lane flags, GPS, rerouting, throttling and cancellation.
+The drive test checks six viewport sizes, the smallest active header, place saving, manual endpoints, controls, theme continuity, camera, vehicle persistence, the 2D map, subdirectory paths, installation assets, offline reload, failed offline search and simulated arrival. Voice tests cover trim timing, playback, presets, pack import and export, rejected files and the unavailable Web Audio state. The separate `npm test` suite uses deterministic fixtures for route decoding, lane flags, GPS, rerouting, throttling and cancellation.
 
 ## Scope and field checks
 
-ATLAS is a prototype. The live route uses Valhalla geometry projected into local metres. Nearby roads and building footprints come from compatible map tiles as they load. Coverage varies by location and zoom. Turning off the map also limits new surroundings data. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
+ATLAS is a prototype. The live route uses Valhalla geometry projected into local metres. Nearby roads and building footprints come from compatible map tiles as they load. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
 
 Keep the app in the foreground during GPS testing. Location accuracy, background suspension, device audio policy, MP4 decoding and WebGL performance vary by phone. Before relying on guidance, validate position matching and rerouting on parallel roads, elevated junctions and tunnel approaches, measure heat and battery use, and test installation, speech and audio on physical iOS and Android devices. Use a passenger or controlled test environment for road trials.
 

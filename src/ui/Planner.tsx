@@ -6,46 +6,74 @@ import {
   Clock3,
   LocateFixed,
   MapPin,
-  Route as RouteIcon,
+  MapPinned,
   Search,
+  Star,
   X,
 } from 'lucide-react'
 import type { Place, Route } from '../types'
-import { calculateRoute, demoRoute, locate, searchPlaces } from '../navigation'
+import { calculateRoute, locate, searchPlaces, type Fix } from '../navigation'
 import type { Settings } from '../storage'
+import { SavedButton } from './Saved'
+
+type Field = 'From' | 'To'
+export type Plan = { From?: Place; To?: Place; field?: Field }
+type PlannerProps = {
+  settings: Settings
+  update: (change: Partial<Settings>) => void
+  initial: Plan
+  fix?: Fix
+  onFix: (fix: Fix) => void
+  onRoute: (route: Route) => void
+  onPick?: (data: Plan) => void
+  saveAs?: 'home' | 'work'
+  close: () => void
+}
+
+function currentLocation(fix: Fix): Place {
+  return { lat: fix.lat, lon: fix.lon, name: 'Current location' }
+}
 
 export function Planner({
   settings,
-  route,
-  onRoute,
-  clear,
+  update,
   initial,
-}: {
-  settings: Settings
-  route: Route
-  onRoute: (route: Route) => void
-  clear: () => void
-  initial?: Place
-}) {
-  const [origin, setOrigin] = useState<Place | null>(
-    route.demo || route.origin.name === 'Current location' ? null : route.origin,
+  fix,
+  onFix,
+  onRoute,
+  onPick,
+  saveAs,
+  close,
+}: PlannerProps) {
+  const fresh = fix && Date.now() - fix.timestamp < 30000 ? fix : undefined
+  const [origin, setOrigin] = useState<Place | undefined>(
+    initial.From ?? (fresh ? currentLocation(fresh) : undefined),
   )
-  const [destination, setDest] = useState<Place | null>(initial ?? null)
-  const [field, setField] = useState<'From' | 'To'>(initial ? 'From' : 'To')
+  const [destination, setDest] = useState(initial.To)
+  const [field, setField] = useState<Field>(initial.To && !origin ? 'From' : 'To')
   const [query, setQuery] = useState('')
   const [places, setPlaces] = useState<Place[]>([])
   const [error, showError] = useState('')
   const [busy, setBusy] = useState('')
-  const [accuracy, setAccuracy] = useState<number>()
   const request = useRef<AbortController | null>(null)
-  const inputs = useRef<Partial<Record<'From' | 'To', HTMLInputElement | null>>>({})
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
+  const here = origin?.name === 'Current location'
   function cancel() {
+    clearTimeout(typing.current)
     request.current?.abort()
     setBusy('')
     setPlaces([])
     showError('')
   }
-  function focus(which: typeof field) {
+  useEffect(
+    () => () => {
+      clearTimeout(typing.current)
+      request.current?.abort()
+    },
+    [],
+  )
+  function focus(which: Field) {
     if (field !== which) {
       cancel()
       setField(which)
@@ -55,17 +83,20 @@ export function Planner({
   }
   function choose(place: Place) {
     cancel()
+    if (saveAs) {
+      update({ [saveAs]: place })
+      close()
+      return
+    }
     setQuery('')
     if (field === 'From') {
       setOrigin(place)
-      setAccuracy(undefined)
       if (!destination) inputs.current.To?.focus()
     } else {
       setDest(place)
-      if (!origin) inputs.current.From?.focus()
+      if (!origin) setField('From')
     }
   }
-  useEffect(() => () => request.current?.abort(), [])
   async function run(label: string, task: (signal: AbortSignal) => Promise<void>) {
     cancel()
     const controller = new AbortController()
@@ -80,44 +111,79 @@ export function Planner({
       if (!controller.signal.aborted) setBusy('')
     }
   }
-  function find() {
-    if (query.trim().length < 2 || busy) return
+  function find(text: string) {
+    if (text.trim().length < 2) return
     void run('Finding places…', async (signal) => {
-      const results = await searchPlaces(query, origin ?? undefined, signal)
+      const results = await searchPlaces(text, origin ?? fix, signal)
       if (signal.aborted) return
       setPlaces(results)
       if (!results.length) showError('No places found. Try a town, address or coordinates.')
     })
   }
-  function current() {
-    void run('Locating you…', async (signal) => {
-      const fix = await locate(settings.highAccuracy)
-      if (signal.aborted) return
-      setOrigin({ lat: fix.lat, lon: fix.lon, name: 'Current location' })
-      setAccuracy(Math.round(fix.accuracy))
-      if (field === 'From') setQuery('')
-      setBusy('')
-      if (!destination) inputs.current.To?.focus()
-    })
+  function edit(which: Field, value: string) {
+    cancel()
+    setField(which)
+    if (which === 'To') setDest(undefined)
+    else setOrigin(undefined)
+    setQuery(value)
+    if (value.trim().length >= 3 && !/^[-+0-9.,\s]+$/.test(value))
+      typing.current = setTimeout(() => find(value), 600)
   }
-  function plan() {
-    if (!origin || !destination) return
-    void run('Calculating route…', async (signal) => {
-      const result = await calculateRoute(origin, destination, settings.preferences, signal)
+  function plan(useGPS = false) {
+    const refresh = useGPS || (here && !fresh)
+    if (!origin && !refresh) return
+    void run(refresh ? 'Getting your location…' : 'Calculating route…', async (signal) => {
+      let from = origin
+      if (refresh) {
+        const result = await locate(settings.highAccuracy)
+        if (signal.aborted) return
+        onFix(result)
+        from = currentLocation(result)
+        setOrigin(from)
+        if (field === 'From') setQuery('')
+        if (!destination) {
+          setField('To')
+          inputs.current.To?.focus()
+          return
+        }
+        setBusy('Calculating route…')
+      }
+      if (!from || !destination) return
+      const result = await calculateRoute(from, destination, settings.preferences, signal)
       if (!signal.aborted) onRoute(result)
     })
   }
-  const recent = !query && settings.recents.length > 0
+  const fields: Field[] = saveAs ? ['To'] : ['From', 'To']
+  const showList = !query && !busy && !(origin && destination)
+  const favourites = [settings.home, settings.work, ...settings.saved].filter(
+    (place): place is Place => !!place,
+  )
+  function results(list: Place[], kind: 'recent' | 'saved' | 'search') {
+    const Icon = kind === 'recent' ? Clock3 : kind === 'saved' ? Star : MapPin
+    return list.map((place, i) => (
+      <div className="place-result" key={kind + i}>
+        <button className="row" onClick={() => choose(place)}>
+          <Icon />
+          <span>
+            {place.name}
+            <small>{place.detail || [place.lat.toFixed(5), place.lon.toFixed(5)].join(', ')}</small>
+          </span>
+        </button>
+        {!saveAs && <SavedButton place={place} saved={settings.saved} update={update} />}
+      </div>
+    ))
+  }
   return (
     <>
       <div className="places">
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            find()
+            if (!busy && query) find(query)
+            else if (!busy && origin && destination) plan()
           }}
         >
-          {(['From', 'To'] as const).map((which) => {
+          {fields.map((which) => {
             const value = which === 'From' ? origin : destination
             return (
               <div className={'place ' + (field === which ? 'active' : '')} key={which}>
@@ -127,68 +193,58 @@ export function Planner({
                   ref={(el) => {
                     inputs.current[which] = el
                   }}
-                  data-current-input={which === field ? 'yes' : undefined}
+                  data-current-input={which === field && !destination ? 'yes' : undefined}
                   autoComplete="off"
-                  placeholder={which === 'To' ? 'Where to?' : 'Starting point'}
+                  enterKeyHint="search"
+                  placeholder={
+                    saveAs ? 'Search for an address' : which === 'To' ? 'Where to?' : 'Choose starting point'
+                  }
                   value={value?.name ?? (field === which ? query : '')}
                   onFocus={() => focus(which)}
-                  onChange={(e) => {
-                    cancel()
-                    setField(which)
-                    if (which === 'To') setDest(null)
-                    else {
-                      setOrigin(null)
-                      setAccuracy(undefined)
-                    }
-                    setQuery(e.target.value)
-                  }}
+                  onChange={(e) => edit(which, e.target.value)}
                 />
-                {value && (
+                {value ? (
                   <button
                     type="button"
                     aria-label={'Clear ' + which}
                     className="bare"
                     onClick={() => {
-                      cancel()
-                      setQuery('')
-                      if (which === 'To') setDest(null)
-                      else {
-                        setOrigin(null)
-                        setAccuracy(undefined)
-                      }
+                      edit(which, '')
                       inputs.current[which]?.focus()
                     }}
                   >
                     <X size={17} />
                   </button>
-                )}
-                {!value && field === which && (
-                  <button
-                    type="submit"
-                    aria-label="Search places"
-                    disabled={!!busy || query.trim().length < 2}
-                    className="bare"
-                  >
-                    <Search size={20} />
-                  </button>
+                ) : (
+                  field === which && (
+                    <button
+                      type="submit"
+                      aria-label="Search places"
+                      disabled={!!busy || query.trim().length < 2}
+                      className="bare"
+                    >
+                      <Search size={20} />
+                    </button>
+                  )
                 )}
               </div>
             )
           })}
         </form>
-        <button
-          className="bare"
-          aria-label="Swap places"
-          disabled={!origin || !destination || !!busy}
-          onClick={() => {
-            setOrigin(destination)
-            setDest(origin)
-            setAccuracy(undefined)
-            cancel()
-          }}
-        >
-          <ArrowDownUp size={20} />
-        </button>
+        {!saveAs && (
+          <button
+            className="bare"
+            aria-label="Swap places"
+            disabled={!origin || !destination || !!busy}
+            onClick={() => {
+              setOrigin(destination)
+              setDest(origin)
+              cancel()
+            }}
+          >
+            <ArrowDownUp size={20} />
+          </button>
+        )}
       </div>
       {busy && (
         <p className="notice" role="status">
@@ -203,52 +259,59 @@ export function Planner({
           {error}
         </p>
       )}
-      {!origin && (
-        <button className="row link" onClick={current} disabled={!!busy}>
-          <LocateFixed />
-          Use my location
+      {!saveAs && !origin && !query && (
+        <button
+          className={destination ? 'primary wide' : 'row link'}
+          onClick={() => plan(true)}
+          disabled={!!busy}
+        >
+          <LocateFixed size={19} />
+          {destination ? 'Route from my location' : 'Use my location'}
         </button>
       )}
-      {accuracy != null && <p className="muted">GPS accuracy ±{accuracy} m</p>}
+      {here && fix && !saveAs && <p className="muted">GPS accuracy ±{Math.round(fix.accuracy)} m</p>}
       {origin && destination && (
-        <button className="primary wide" disabled={!!busy} onClick={plan}>
-          Preview route <ArrowRight size={20} />
+        <button className="primary wide" disabled={!!busy} onClick={() => plan()}>
+          Preview route <ArrowRight size={19} />
         </button>
       )}
-      {query && !places.length && !busy && !error && (
-        <p className="muted">Press Search or Enter to look up a place or latitude, longitude.</p>
-      )}
-      {recent && (
-        <div className="group-title">
-          Recent destinations
-          <button className="link" onClick={clear}>
-            Clear
-          </button>
+      {destination && !saveAs && (
+        <div className="chosen-stop">
+          <MapPin size={18} />
+          <span>{destination.detail || destination.name}</span>
+          <SavedButton place={destination} saved={settings.saved} update={update} />
         </div>
       )}
-      <div className="results">
-        {(recent ? settings.recents : places).map((place, i) => (
-          <button className="row" key={i} onClick={() => choose(place)}>
-            {recent ? <Clock3 /> : <MapPin />}
-            <span>
-              {place.name}
-              <small>{place.detail || [place.lat.toFixed(5), place.lon.toFixed(5)].join(', ')}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-      {!query && !destination && !busy && (
-        <button className="row sample" onClick={() => onRoute(demoRoute)}>
-          <RouteIcon />
-          <span>
-            Kuala Lumpur demo<small>Sample route · works offline</small>
-          </span>
-          <ArrowRight />
+      <div className="results">{results(places, 'search')}</div>
+      {onPick && !saveAs && !query && !(origin && destination) && (
+        <button
+          className="row link"
+          disabled={!!busy}
+          onClick={() => onPick({ From: origin, To: destination, field })}
+        >
+          <MapPinned />
+          Choose {field === 'To' ? 'destination' : 'start'} on map
         </button>
       )}
+      {showList && favourites.length > 0 && (
+        <>
+          <h3>Saved places</h3>
+          {results(favourites, 'saved')}
+        </>
+      )}
+      {showList && settings.recents.length > 0 && (
+        <>
+          <div className="group-title">
+            Recent destinations
+            <button className="link" onClick={() => update({ recents: [] })}>
+              Clear
+            </button>
+          </div>
+          {results(settings.recents, 'recent')}
+        </>
+      )}
       <p className="muted footnote">
-        Place search uses Photon. Routing uses Valhalla. Searches and selected locations go to these services.
-        Map data ©{' '}
+        Photon receives your search and approximate area. Valhalla receives your route endpoints. Map data ©{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap contributors
         </a>

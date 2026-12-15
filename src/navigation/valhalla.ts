@@ -1,9 +1,9 @@
 import type { Lane, Maneuver, Place, Point, RoadSegment, Route, VoiceEvent } from '../types'
 import { cumulativeDistances, validPoint } from './geo'
 
-type RawLane = { directions: number; active?: number; valid?: number }
+export type RawLane = { directions: number; active?: number; valid?: number }
 type Sign = { text: string }
-type Instruction = {
+export type Instruction = {
   type: number
   begin_shape_index: number
   end_shape_index: number
@@ -11,6 +11,7 @@ type Instruction = {
   instruction: string
   street_names?: string[]
   begin_street_names?: string[]
+  roundabout_exit_count?: number
   sign?: { exit_number_elements?: Sign[]; exit_toward_elements?: Sign[] }
   lanes?: RawLane[]
 }
@@ -141,6 +142,7 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
 
   const steps: Maneuver[] = []
   const segments: RoadSegment[] = []
+  const startRoad = leg.maneuvers[0]?.street_names?.[0] || leg.maneuvers[0]?.begin_street_names?.[0]
   let lastAt = 0
   for (const item of leg.maneuvers) {
     const at = distances[item?.begin_shape_index]
@@ -156,6 +158,8 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
       at,
       instruction: item.instruction,
       road,
+      roundabout: item.type === 26 ? 'enter' : item.type === 27 ? 'exit' : undefined,
+      roundaboutExit: item.roundabout_exit_count || undefined,
       event,
       side,
       lanes,
@@ -167,7 +171,7 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
     lastAt = at
   }
   const arrival = leg.maneuvers.find((item) => item.type >= 4 && item.type <= 6)
-  if (!arrival) throw new Error(brokenRoute)
+  if (!arrival || distances[arrival.begin_shape_index] !== meters) throw new Error(brokenRoute)
   steps.push({
     at: meters,
     instruction: arrival.instruction || 'You have reached your destination.',
@@ -178,6 +182,7 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
   const times = routeTimes(leg.maneuvers, distances, seconds)
   return {
     origin,
+    startRoad,
     destination,
     points,
     distances,

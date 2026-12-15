@@ -3,7 +3,12 @@ const prefix = 'atlas-' + self.registration.scope + '-'
 const cacheName = prefix + '__VERSION__'
 self.addEventListener('install', (event) => {
   const files = shell.map((path) => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(files)))
+  event.waitUntil(
+    caches
+      .open(cacheName)
+      .then((cache) => cache.addAll(files))
+      .then(() => self.skipWaiting()),
+  )
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(

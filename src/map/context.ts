@@ -2,7 +2,8 @@ import type { Map as MapLibre } from 'maplibre-gl'
 import type { Route, Point, Road, Building, RoadSegment } from '../types'
 import { matchPosition, distance } from '../navigation/geo'
 
-export const styleURL = import.meta.env.VITE_MAP_STYLE || 'https://tiles.openfreemap.org/styles/dark'
+export const styleURL = import.meta.env.VITE_MAP_STYLE || 'https://tiles.openfreemap.org/styles/liberty'
+export const nightStyleURL = import.meta.env.VITE_MAP_STYLE || 'https://tiles.openfreemap.org/styles/dark'
 
 const asPoint = ([lon, lat]: number[]): Point => ({ lat, lon })
 
@@ -14,6 +15,7 @@ export function enrich(route: Route, map: MapLibre, at: Point): Route {
   const features = (sourceLayer: string) => map.querySourceFeatures('openmaptiles', { sourceLayer })
   const seen = new Set<string>()
   for (const { geometry: g, properties: p } of features('building')) {
+    if (Number(p.render_min_height) > 2) continue
     const shapes = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []
     for (const shape of shapes) {
       const ring = shape[0]
@@ -32,8 +34,7 @@ export function enrich(route: Route, map: MapLibre, at: Point): Route {
       )
     )
       continue
-    const lines =
-      g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []
+    const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []
     for (const line of lines) {
       if (line.length < 2) continue
       const points: Point[] = line.map(asPoint)
@@ -72,6 +73,6 @@ export function enrich(route: Route, map: MapLibre, at: Point): Route {
     ...route,
     roads,
     buildings: buildings.slice(0, 175),
-    segments: [...segments, ...(route.segments || [])],
+    segments: [...(route.segments || []), ...segments],
   }
 }

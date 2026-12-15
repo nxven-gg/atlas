@@ -7,6 +7,7 @@ import {
   Camera,
   Download,
   Layers,
+  Route,
   Moon,
   RotateCcw,
   Sun,
@@ -23,6 +24,7 @@ interface Props {
   open: (name: Screen) => void
   screen: Screen
   nav: Drive
+  practice?: () => void
 }
 function Slider({
   label,
@@ -103,14 +105,14 @@ function Install() {
       <p>On iPhone, open ATLAS in Safari and choose Share → Add to Home Screen.</p>
       <p>In Chrome or Edge, choose Install app or Add to Home screen from the browser menu.</p>
       <p className="muted">
-        The installed app includes the Kuala Lumpur demo. Live maps, place search and route calculation need a
-        connection.
+        ATLAS stores your saved places, settings and voice packs on this device. Maps, search and new routes
+        need a connection.
       </p>
     </>
   )
 }
 
-export function Preferences({ settings: s, update, open, screen, nav }: Props) {
+export function Preferences({ settings: s, update, open, screen, nav, practice }: Props) {
   const presets = useVoicePresets()
   const camera = s.camera
   const vehicle = s.vehicle
@@ -167,7 +169,7 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
             Graphite: '#252a38',
             Cobalt: '#1976ff',
             Red: '#db283b',
-            Amber: '#ff9c14',
+            Amber: '#ffb430',
             Mint: '#29dfac',
           }).map(([name, paint]) => (
             <button
@@ -263,8 +265,7 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
           </a>
         </p>
         <p className="muted">
-          The demo uses a fictional route. For live routes, road widths, slopes and scenery are
-          approximations. Check signs and traffic conditions.
+          Road widths, slopes and scenery are approximate. Check signs and traffic conditions.
         </p>
       </div>
     )
@@ -355,6 +356,15 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         <span>Install ATLAS</span>
         <ChevronRight />
       </button>
+      {practice && (
+        <button className="row" onClick={practice} aria-label="Practice drive">
+          <Route />
+          <span>
+            Practice drive<small>Learn the controls on an offline sample route.</small>
+          </span>
+          <ChevronRight />
+        </button>
+      )}
       <button className="row link" onClick={() => open('Map credits')}>
         Map credits
       </button>

@@ -42,25 +42,43 @@ function simulationSpeed(route: Route) {
   return Math.min(35, Math.max(4, route.meters / Math.max(1, route.seconds)))
 }
 
+function goingBackwards(route: Route, meters: number, heading: number) {
+  const course = bearing(sampleRoute(route, meters - 8), sampleRoute(route, meters + 8))
+  const difference = Math.abs(((heading - course + 540) % 360) - 180)
+  return difference > 130
+}
+
 export function guidance(state: State) {
   const { route, progress, mode, fix, paused } = state
-  const next =
-    route.maneuvers.find((step) => step.at >= progress) ?? route.maneuvers[route.maneuvers.length - 1]
+  const nextIndex = route.maneuvers.findIndex((step) => step.at >= progress)
+  const next = route.maneuvers[nextIndex] ?? route.maneuvers[route.maneuvers.length - 1]
+  const section = route.segments?.find((part) => part.start <= progress && part.end > progress)
+  const onRoute = mode === 'preview' || mode === 'simulation' || (state.gps === 'tracking' && !state.offRoute)
+  const currentRoad =
+    section && 'name' in section
+      ? section.name
+      : nextIndex === 0
+        ? route.startRoad
+        : route.maneuvers[nextIndex - 1]?.road
   const remaining = Math.max(0, route.meters - progress)
   const sample = sampleRoute(route, progress)
-  const position = mode === 'live' && fix ? fix : sample
+  const liveFix = mode === 'live' && state.gps === 'tracking' ? fix : null
+  const position = liveFix ?? sample
   const course = bearing(sampleRoute(route, progress - 3), sampleRoute(route, progress + 5))
   const speed =
-    mode === 'live' ? (fix?.speed ?? null) : mode === 'simulation' && !paused ? simulationSpeed(route) : 0
+    mode === 'live' ? (liveFix?.speed ?? null) : mode === 'simulation' && !paused ? simulationSpeed(route) : 0
   return {
     ...state,
     position,
     speed,
     remaining,
     next,
+    currentRoad: onRoute ? currentRoad : undefined,
+    laneCount: onRoute ? section?.lanes : undefined,
+    speedLimit: onRoute ? section?.speedLimit : undefined,
     seconds: remainingSeconds(route, progress),
     nextDistance: Math.max(0, next.at - progress),
-    heading: mode === 'live' ? (fix?.heading ?? course) : course,
+    heading: liveFix?.speed === 0 ? course : (liveFix?.heading ?? course),
   }
 }
 
@@ -151,6 +169,7 @@ export class Navigator {
       return
     }
     const token = this.generation
+    let lastTimestamp = -Infinity
     const fail = (gps: 'denied' | 'unavailable', error: string) => {
       if (token !== this.generation) return
       clearTimeout(this.timeout)
@@ -167,6 +186,12 @@ export class Navigator {
         this.options.highAccuracy,
         (fix) => {
           if (token !== this.generation) return
+          if (!Number.isFinite(fix.timestamp) || fix.timestamp <= lastTimestamp) return
+          if (Date.now() - fix.timestamp > 20_000) {
+            fail('unavailable', 'GPS position expired. Waiting for a new position.')
+            return
+          }
+          lastTimestamp = fix.timestamp
           clearTimeout(this.timeout)
           this.timeout = setTimeout(
             () => fail('unavailable', 'GPS signal lost. Waiting for a new position.'),
@@ -192,22 +217,27 @@ export class Navigator {
     }, 100)
   }
 
-  private positionChanged(fix: Fix, rematch = false) {
-    if (!rematch && this.state.fix && fix.timestamp <= this.state.fix.timestamp) return
-    if (!validPoint(fix) || !Number.isFinite(fix.accuracy) || fix.accuracy > 60) {
+  private positionChanged(fix: Fix) {
+    if (!validPoint(fix) || !Number.isFinite(fix.accuracy) || fix.accuracy < 0 || fix.accuracy > 60) {
       this.cancelRouteRequest()
       this.update({
         gps: 'inaccurate',
-        fix,
+        fix: null,
         error: 'Weak GPS accuracy. Waiting for a better position.',
         rerouting: false,
       })
       return
     }
     const { route, progress, rerouting } = this.state
-    const match = matchPosition(route, fix, this.firstFix ? undefined : progress)
+    const heading = fix.accuracy <= 20 && (fix.speed ?? 0) > 3 ? (fix.heading ?? undefined) : undefined
+    const match = matchPosition(route, fix, this.firstFix ? undefined : progress, heading)
     const tracking = { gps: 'tracking' as const, fix }
-    if (match.offset > Math.max(30, fix.accuracy * 1.35)) {
+    const reversing =
+      !this.firstFix &&
+      heading !== undefined &&
+      progress - match.progress > Math.max(25, fix.accuracy * 2) &&
+      goingBackwards(route, match.progress, heading)
+    if (reversing || match.offset > Math.max(30, fix.accuracy * 1.35)) {
       this.misses++
       const due = this.attempts < 3 && performance.now() - this.lastRecalculation >= 30_000
       const shouldRoute = !rerouting && due && (this.misses >= 3 || match.offset > 150)
@@ -262,7 +292,7 @@ export class Navigator {
         rerouting: false,
         error: 'Move closer to the new route.',
       })
-      this.positionChanged(this.state.fix ?? fix, true)
+      this.positionChanged(this.state.fix ?? fix)
     } catch (error) {
       if (request.signal.aborted) return
       this.request = undefined
@@ -294,10 +324,11 @@ export class Navigator {
       return
     }
     if (this.cues.has(key)) return
-    if (meters <= 65) {
+    const speed = Math.min(40, this.state.fix?.speed ?? 0)
+    if (meters <= Math.max(65, speed * 5)) {
       this.cues.add(key)
       this.options.onCue(step.event, step.instruction)
-    } else if (meters <= 260 && !this.cues.has(key + '-ahead')) {
+    } else if (meters <= Math.max(260, speed * 18) && !this.cues.has(key + '-ahead')) {
       this.cues.add(key + '-ahead')
       this.options.onCue('junction', 'Ahead. ' + step.instruction)
     }

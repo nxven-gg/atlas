@@ -1,3 +1,5 @@
+export class UnsupportedRouteFormat extends Error {}
+
 export function providerClient<T>(name: string, maxEntries: number, ttl: number) {
   let nextRequest = 0
   let blockedUntil = 0
@@ -34,13 +36,18 @@ export function providerClient<T>(name: string, maxEntries: number, ttl: number)
         blockedUntil = Math.max(Date.now() + 60_000, retryTime || 0)
         throw new Error(busy)
       }
+      const binary = init.body instanceof Uint8Array
       if (!response.ok) {
+        if (binary && (response.status === 415 || response.status === 406))
+          throw new UnsupportedRouteFormat('Binary routes unsupported.')
         if (response.status === 400 && name === 'Valhalla') {
+          if (binary && (await response.json().catch(() => null))?.error_code === 100)
+            throw new UnsupportedRouteFormat('Binary requests unsupported.')
           throw new Error('No driving route found. Try closer places near a public road.')
         }
         throw new Error(name + ' returned an error (' + response.status + '). Try again later.')
       }
-      const value = parse(await response.json())
+      const value = parse(binary ? new Uint8Array(await response.arrayBuffer()) : await response.json())
       signal?.throwIfAborted()
       cache.delete(key)
       if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!)

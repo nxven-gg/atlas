@@ -99,8 +99,9 @@ function groups(points: Point[]) {
   return bounds
 }
 
-export function matchPosition(route: Route, fix: Point, previous?: number) {
+export function matchPosition(route: Route, fix: Point, previous?: number, heading?: number) {
   const scaleX = METERS_PER_DEGREE * Math.cos(fix.lat * RAD)
+  const travel = heading == null ? null : { x: Math.sin(heading * RAD), y: Math.cos(heading * RAD) }
   let best = Infinity
   let progress = 0
   let offset = Infinity
@@ -132,7 +133,9 @@ export function matchPosition(route: Route, fix: Point, previous?: number) {
       const at = start + (route.distances[index] - start) * t
       // Prefer continuity at intersections. A distant segment still wins after a GPS gap.
       const jump = previous === undefined ? 0 : Math.abs(previous - at)
-      const cost = error + Math.min(26, jump * 0.048)
+      // A reliable moving heading can disambiguate parallel roads or an overlapping return leg.
+      const alignment = travel ? (dx * travel.x + dy * travel.y) / Math.hypot(dx, dy) : 1
+      const cost = error + Math.min(26, jump * 0.048) + 5 * (1 - Math.min(1, alignment))
       if (cost < best) {
         best = cost
         progress = at

@@ -8,6 +8,21 @@ import { canvasMap, Instances, random, Surface } from './geometry'
 function facadeTexture(look: Look) {
   const rng = random(1977)
   const map = canvasMap(256, 512, (ctx) => {
+    if (look.daylight) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, 256, 512)
+      for (let row = 0; row < 12; row++) {
+        const y = (row * 512) / 12
+        const band = ctx.createLinearGradient(0, y, 0, y + 29)
+        band.addColorStop(0, '#8fb5cf')
+        band.addColorStop(1, '#beddea')
+        ctx.fillStyle = band
+        for (let x = 8; x < 240; x += 64) ctx.fillRect(x, y + 8, 48, 22)
+        ctx.fillStyle = '#d0e2f3'
+        ctx.fillRect(0, y + 35, 256, 2)
+      }
+      return
+    }
     ctx.fillStyle = look.night ? '#243450' : '#c5d0d9'
     ctx.fillRect(0, 0, 256, 512)
     for (let row = 0; row < 24; row++) {
@@ -38,6 +53,40 @@ function facadeTexture(look: Look) {
   })
   if (look.voxel) map.magFilter = T.NearestFilter
   return map
+}
+
+function roadClearance(sections: CrossSection[][]) {
+  type Segment = { a: CrossSection; b: CrossSection; half: number }
+  const blocks = new Map<number, Segment[]>()
+  const cell = (value: number) => Math.floor(value / 32)
+  const key = (i: number, j: number) => i + 65536 * j
+  for (const chain of sections) {
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1],
+        b = chain[i]
+      const half = Math.max(a.half, b.half)
+      const margin = half + 32
+      const segment = { a, b, half }
+      const left = cell(Math.max(-720, Math.min(a.x, b.x) - margin))
+      const right = cell(Math.min(720, Math.max(a.x, b.x) + margin))
+      const top = cell(Math.max(-720, Math.min(a.z, b.z) - margin))
+      const bottom = cell(Math.min(720, Math.max(a.z, b.z) + margin))
+      for (let x = left; x <= right; x++)
+        for (let z = top; z <= bottom; z++) {
+          const id = key(x, z)
+          const block = blocks.get(id)
+          if (block) block.push(segment)
+          else blocks.set(id, [segment])
+        }
+    }
+  }
+  return (x: number, z: number, radius: number) =>
+    blocks.get(key(cell(x), cell(z)))?.some(({ a, b, half }) => {
+      const dx = b.x - a.x,
+        dz = b.z - a.z
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
+      return (x - a.x - dx * t) ** 2 + (z - a.z - dz * t) ** 2 < (radius + half) ** 2
+    }) ?? false
 }
 
 function foliageTexture() {
@@ -73,6 +122,8 @@ export function makeScenery(
     shrubs = new Instances(),
     spires = new Instances()
   const facades = new Surface(),
+    shadows = new Surface(),
+    crowns = new Surface(),
     roofs = new Surface(),
     plants = new Surface(),
     banks = new Surface()
@@ -87,6 +138,20 @@ export function makeScenery(
   backdrop.rotation.x = -Math.PI / 2
   backdrop.position.y = groundY
   group.add(backdrop)
+  const projectedShadow = (x: number, z: number, radius: number) => {
+    if (!theme.daylight) return
+    const cx = x + radius * 0.42
+    const cz = z + radius * 0.11
+    const ground = -0.22
+    const spread = radius * 1.35
+    crowns.quad(
+      [cx - spread, ground, cz - radius],
+      [cx + spread, ground, cz - radius],
+      [cx + spread, ground, cz + radius],
+      [cx - spread, ground, cz + radius],
+      '#487c73',
+    )
+  }
   function tower(footprint: { x: number; z: number }[], height: number, tint: string) {
     if (footprint.length < 3) return
     const v = height - groundY
@@ -95,9 +160,9 @@ export function makeScenery(
         b = footprint[(i + 1) % footprint.length]
       const span = Math.hypot(b.x - a.x, b.z - a.z)
       if (span < 0.02) continue
-      const shade = 0.66 + 0.35 * Math.abs((b.x - a.x) / span)
+      const shade = 0.66 + 0.34 * Math.abs((b.x - a.x) / span)
       const base =
-        theme.detailed || theme.neon
+        (theme.detailed && !theme.daylight) || theme.neon
           ? new T.Color(tint).lerp(new T.Color('#ffffff'), theme.night ? 0.84 : 0.45)
           : new T.Color(tint)
       facades.quad(
@@ -106,9 +171,26 @@ export function makeScenery(
         [b.x, height, b.z],
         [a.x, height, a.z],
         base.multiplyScalar(shade),
-        Math.max(0.5, Math.round(span / 15)),
-        v / 36,
+        Math.max(0.5, Math.round(span / (theme.daylight ? 10 : 15))),
+        v / (theme.daylight ? 42 : 36),
       )
+      if (theme.daylight) {
+        const extent = Math.min(7, height * 0.36)
+        shadows.quad(
+          [a.x, -0.26, a.z],
+          [b.x, -0.26, b.z],
+          [b.x + extent, -0.26, b.z + extent * 0.4],
+          [a.x + extent, -0.26, a.z + extent * 0.4],
+          '#96beae',
+        )
+        roofs.quad(
+          [a.x, height, a.z],
+          [b.x, height, b.z],
+          [b.x, height - 0.28, b.z],
+          [a.x, height - 0.28, a.z],
+          '#ffffff',
+        )
+      }
     }
     const triangles = T.ShapeUtils.triangulateShape(
       footprint.map((p) => new T.Vector2(p.x, p.z)),
@@ -116,7 +198,7 @@ export function makeScenery(
     )
     for (const [a, b, c] of triangles) {
       const top = (i: number): [number, number, number] => [footprint[i].x, height, footprint[i].z]
-      roofs.quad(top(a), top(b), top(c), top(c), tint)
+      roofs.quad(top(a), top(b), top(c), top(c), theme.daylight ? '#fbffff' : tint)
     }
   }
   function building(x: number, z: number, w: number, h: number, d: number, tone: string, rng: () => number) {
@@ -148,20 +230,42 @@ export function makeScenery(
       }
     }
   }
-  for (const [i, building] of (route.buildings || []).entries()) {
-    const points = building.points.map((p) => toLocal(path.origin, p))
-    if (!points.some((p) => Math.hypot(p.x, p.z) < 460)) continue
-    tower(points, building.height || 8, theme.towers[i % theme.towers.length])
+  function blocksRoute(points: { x: number; z: number }[]) {
+    let left = Infinity,
+      right = -Infinity,
+      front = Infinity,
+      back = -Infinity
+    for (const { x, z } of points) {
+      left = Math.min(x, left)
+      right = Math.max(x, right)
+      front = Math.min(z, front)
+      back = Math.max(z, back)
+    }
+    return main.some(({ x, z, half }) => {
+      const radius = half + 1.5
+      if (x < left - radius || x > right + radius || z < front - radius || z > back + radius) return false
+      let inside = false
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const a = points[i],
+          b = points[j]
+        const dx = b.x - a.x,
+          dz = b.z - a.z
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
+        if ((x - a.x - dx * t) ** 2 + (z - a.z - dz * t) ** 2 < radius * radius) return true
+        if (a.z > z !== b.z > z && x < a.x + ((z - a.z) * dx) / dz) inside = !inside
+      }
+      return inside
+    })
   }
-  const nearRoad = (x: number, z: number, radius: number) =>
-    sections.some((chain) =>
-      chain.some(
-        (p) =>
-          Math.abs(p.x - x) < p.half + radius &&
-          Math.abs(p.z - z) < p.half + radius &&
-          Math.hypot(p.x - x, p.z - z) < p.half + radius,
-      ),
-    )
+  for (const building of route.buildings || []) {
+    const points = building.points.map((p) => toLocal(path.origin, p))
+    if (!points.some((p) => Math.hypot(p.x, p.z) < 460) || blocksRoute(points)) continue
+    const key = Math.abs(Math.round(building.points[0].lon * 1e5))
+    const height = building.height || 8
+    const scale = theme.daylight && height > 18 ? 18 + 3 * Math.sqrt(height - 18) : height
+    tower(points, scale, theme.towers[key % theme.towers.length])
+  }
+  const nearRoad = roadClearance(sections)
   if (route.demo) {
     for (let row = -18; row < 78; row++)
       for (let col = -33; col <= 35; col++) {
@@ -219,19 +323,20 @@ export function makeScenery(
   if (!route.demo) {
     const trees = random(422)
     for (let i = 0; i < 340; i++) {
-      const x = trees() * 380 - 190,
-        z = trees() * 380 - 190
+      const x = (((anchor.x % 380) + trees() * 380 + 760) % 380) - 190,
+        z = (((anchor.z % 380) + trees() * 380 + 760) % 380) - 190
       if (nearRoad(x, z, 9)) continue
       const size = trees() * 5 + 2
       const foliage = theme.voxel ? boxes : shrubs
       foliage.add(theme.leaves[i % 3], x, groundY + size * 0.45, z, size, size * 0.8, size)
+      projectedShadow(x, z, size)
     }
   }
   function verge() {
     for (let i = 1; i < main.length; i++) {
       const a = main[i - 1],
         b = main[i]
-      if (a.tunnel || b.tunnel || a.bridge || b.bridge) continue
+      if (a.tunnel || b.tunnel || a.bridge || b.bridge || groundY > -1) continue
       for (const sign of [-1, 1]) {
         banks.quad(
           offset(a, sign * a.half, -a.y - 0.32),
@@ -243,11 +348,13 @@ export function makeScenery(
       }
     }
     for (const p of main) {
-      if (p.at % 4 !== 0 || p.tunnel || p.bridge || Math.abs(p.at) > route.meters + 45) continue
+      if (p.at % (theme.daylight ? 8 : 4) !== 0 || p.tunnel || p.bridge || Math.abs(p.at) > route.meters + 45)
+        continue
       for (const side of [-1, 1]) {
         const rand = random(Math.floor((p.at + 500) * 17 + side))
-        const [x, , z] = offset(p, side * (p.half + 6 + rand() * 7), 0)
-        if (nearRoad(x, z, 4)) continue
+        const vergeDistance = theme.daylight ? 4 + rand() * 2.6 : 6 + rand() * 7
+        const [x, , z] = offset(p, side * (p.half + vergeDistance), 0)
+        if (nearRoad(x, z, theme.daylight ? 3 : 4)) continue
         if (
           !route.demo &&
           main.some((q) => Math.abs(p.at - q.at) > 17 && Math.hypot(q.x - p.x, q.z - p.z) < q.half + 6)
@@ -259,6 +366,21 @@ export function makeScenery(
         const crown = theme.leaves[type]
         boxes.add(bark, x, (h + groundY) / 2, z, 0.24, h - groundY, 0.24)
         const size = 1 + rand() * 1.5
+        if (theme.daylight) {
+          const radius = 1 + size * 0.46
+          projectedShadow(x, z, radius * 1.22)
+          shrubs.add(crown, x, h, z, radius, radius * 1.1, radius)
+          shrubs.add(
+            theme.leaves[(type + 1) % 3],
+            x + 0.8,
+            h - 0.7,
+            z + 0.44,
+            radius * 0.7,
+            radius * 0.8,
+            radius * 0.7,
+          )
+          continue
+        }
         for (let i = 0; i < (theme.detailed ? 2 : 1); i++) {
           const geometry = theme.voxel ? boxes : shrubs
           const radius = theme.detailed ? size * 0.56 : size
@@ -291,6 +413,7 @@ export function makeScenery(
         }
         const [hedgeX, , hedgeZ] = offset(p, side * (p.half + 2.8), 0)
         const hedge = theme.voxel ? boxes : shrubs
+        if (nearRoad(hedgeX, hedgeZ, 1.8)) continue
         hedge.add(
           crown,
           hedgeX,
@@ -328,9 +451,25 @@ export function makeScenery(
   if (!facades.addTo(group, { map: texture })) texture?.dispose()
   roofs.addTo(group)
   banks.addTo(group)
-  if (theme.detailed) plants.addTo(group, { map: foliageTexture(), alphaTest: 0.36 })
+  if (theme.daylight) {
+    shadows.addTo(group)
+    const map = canvasMap(64, 64, (ctx) => {
+      const fill = ctx.createRadialGradient(32, 32, 12, 32, 32, 32)
+      fill.addColorStop(0, '#fff')
+      fill.addColorStop(1, '#ffffff00')
+      ctx.fillStyle = fill
+      ctx.fillRect(0, 0, 64, 64)
+    })
+    if (!crowns.addTo(group, { map, transparent: true, depthWrite: false, opacity: 0.55 })) map.dispose()
+  } else if (theme.detailed) {
+    const map = foliageTexture()
+    if (!plants.addTo(group, { map, alphaTest: 0.36 })) map.dispose()
+  }
   boxes.addTo(group, new T.BoxGeometry())
-  shrubs.addTo(group, new T.IcosahedronGeometry(1, theme.low ? 0 : 1))
+  shrubs.addTo(
+    group,
+    theme.daylight ? new T.SphereGeometry(1, 10, 7) : new T.IcosahedronGeometry(1, theme.low ? 0 : 1),
+  )
   spires.addTo(group, new T.CylinderGeometry(1, 1, 1, 12))
   tops.addTo(group, new T.CylinderGeometry(1, 1, 1, 12), false)
   signs.addTo(group, new T.BoxGeometry(), false)

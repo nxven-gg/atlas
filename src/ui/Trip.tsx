@@ -54,7 +54,7 @@ export function Trip({
             )}
             <button className="primary start" onClick={() => start(demo ? 'simulation' : 'live')}>
               <Navigation size={19} fill="currentColor" />
-              {demo ? 'Start demo' : 'Start GPS'}
+              {demo ? 'Practice' : 'Start GPS'}
             </button>
           </>
         ) : nav.mode === 'arrived' ? (

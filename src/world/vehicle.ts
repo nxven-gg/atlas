@@ -50,8 +50,12 @@ function shell(slices: Slice[], block: boolean) {
   return geo
 }
 
-function autoFinish(color: string, glass = false) {
-  const material = new T.MeshPhongMaterial({ color, shininess: 48, specular: '#c4d4f7' })
+function autoFinish(color: string, glass = false, daylight = false) {
+  const material = new T.MeshPhongMaterial({
+    color,
+    shininess: 48,
+    specular: daylight ? '#5b6582' : '#c4d4f7',
+  })
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
@@ -78,11 +82,11 @@ export function makeVehicle(vehicle: Vehicle, look: Look) {
   const dark = new T.MeshPhongMaterial({ color: '#121923', shininess: 68 })
   const paint =
     look.detailed || look.neon
-      ? autoFinish(vehicle.color)
+      ? autoFinish(vehicle.color, false, look.daylight)
       : new T.MeshPhongMaterial({ color: vehicle.color, flatShading: look.low })
   const rim = new T.MeshPhongMaterial({ color: '#78859a', shininess: 72 })
   const rubber = new T.MeshBasicMaterial({ color: '#101117' })
-  const window = autoFinish(look.neon ? '#111035' : '#101923', true)
+  const window = autoFinish(look.neon ? '#111035' : '#101923', true, look.daylight)
   const brake = new T.MeshBasicMaterial({ color: '#ff183c' })
   const led = new T.MeshBasicMaterial({ color: '#ffb5a4' })
   const head = new T.MeshBasicMaterial({ color: '#e4fbff' })

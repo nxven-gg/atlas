@@ -1,19 +1,21 @@
 import type { Place, Point, Route, RoutePreferences } from '../types'
 import { distance, validPoint } from './geo'
-import { providerClient } from './http'
+import { providerClient, UnsupportedRouteFormat } from './http'
 import { parseTrip } from './valhalla'
+import { encodeRoute, parseBinaryTrip } from './valhallaPbf'
 
 const base = new URL(import.meta.env.BASE_URL, globalThis.location?.href ?? 'http://localhost/')
-const routeEndpoint = import.meta.env.VITE_VALHALLA_URL?.trim()
+const defaultEndpoint = 'https://valhalla1.openstreetmap.de/route'
 
 export const providers = {
-  valhalla: routeEndpoint || (import.meta.env.VITE_PAGES_PREVIEW === 'true' ? '' : 'https://valhalla1.openstreetmap.de/route'),
-  photon: import.meta.env.VITE_PHOTON_URL || 'https://photon.komoot.io/api/',
-  clientId: import.meta.env.VITE_VALHALLA_CLIENT_ID || 'ATLAS ' + base.host + base.pathname,
+  valhalla: import.meta.env.VITE_VALHALLA_URL?.trim() || defaultEndpoint,
+  photon: import.meta.env.VITE_PHOTON_URL?.trim() || 'https://photon.komoot.io/api/',
+  clientId: import.meta.env.VITE_VALHALLA_CLIENT_ID?.trim() || 'ATLAS ' + base.host + base.pathname,
 }
 
 const requestPlaces = providerClient<Place[]>('Photon', 32, 600_000)
 const requestRoute = providerClient<Route>('Valhalla', 4, 120_000)
+let useBinary = providers.valhalla === defaultEndpoint
 const kualaLumpur = { lat: 3.15, lon: 101.71 }
 
 type Feature = { geometry: { coordinates: number[] }; properties: Record<string, string> }
@@ -69,7 +71,6 @@ export async function calculateRoute(
   prefs: RoutePreferences,
   signal?: AbortSignal,
 ) {
-  if (!providers.valhalla) throw new Error('Live routing is unavailable in this preview. Try the Kuala Lumpur demo.')
   if (!validPoint(origin) || !validPoint(destination))
     throw new Error('Choose a valid origin and destination.')
   if (distance(origin, destination) < 10) throw new Error('Choose a destination farther from the start.')
@@ -87,16 +88,32 @@ export async function calculateRoute(
     turn_lanes: true,
     shape_format: 'polyline6',
   })
-  const route = await requestRoute(
-    body,
-    providers.valhalla,
-    {
+  function request(binary: boolean) {
+    const headers = {
+      'Content-Type': binary ? 'application/x-protobuf' : 'application/json',
+      'X-Client-Id': providers.clientId,
+    }
+    const init = {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Client-Id': providers.clientId },
-      body,
+      headers,
       signal,
-    },
-    (data) => parseTrip(data, origin, destination),
-  )
+      body: binary ? encodeRoute(origin, destination, prefs) : body,
+    }
+    return requestRoute(body, providers.valhalla, init, (data) => {
+      if (!(data instanceof Uint8Array)) return parseTrip(data, origin, destination)
+      // Some Valhalla gateways label both formats as JSON.
+      if (data[0] === 123) return parseTrip(JSON.parse(new TextDecoder().decode(data)), origin, destination)
+      try {
+        return parseBinaryTrip(data, origin, destination)
+      } catch {
+        throw new UnsupportedRouteFormat('Road details unavailable.')
+      }
+    })
+  }
+  const route = await request(useBinary).catch((error) => {
+    if (!(error instanceof UnsupportedRouteFormat)) throw error
+    useBinary = false
+    return request(false)
+  })
   return { ...route, origin, destination }
 }

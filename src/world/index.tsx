@@ -13,6 +13,7 @@ export { ThemeManager } from './themes'
 type Props = {
   route: Route
   progress: number
+  live?: boolean
   camera: Camera
   vehicle: Vehicle
   theme: Theme
@@ -40,6 +41,9 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
   let path!: RoadPath, anchor: number, enclosure: T.Group
   let progress = props.progress,
     yaw = 0
+  let lastMove = 0
+  let glideStart = progress
+  let glideDuration = 0
   let pitch = angle(props.camera.pitch),
     distance = props.camera.distance,
     rotation = angle(props.camera.rotation)
@@ -66,23 +70,33 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     const dt = Math.min(0.18, (time - last) / 1000)
     last = time
     const blend = 1 - Math.exp(-dt * 12)
-    progress = T.MathUtils.lerp(progress, props.progress, blend)
+    if (glideDuration > 0) {
+      // Distribute intermittent GPS updates across frames, stopping at the measured point.
+      const fraction = T.MathUtils.clamp((time - lastMove) / glideDuration, 0, 1)
+      progress = T.MathUtils.lerp(glideStart, props.progress, fraction)
+      if (fraction >= 1) glideDuration = 0
+    } else {
+      progress = T.MathUtils.lerp(progress, props.progress, blend)
+    }
     if (Math.abs(props.progress - progress) < 0.01) progress = props.progress
     if (Math.abs(progress - anchor) > 95) remake()
     const p = path.at(progress)
     car.position.set(...offset(p, p.shift, 0.031))
     car.rotation.set(Math.atan(p.slope), -p.angle, 0, 'YXZ')
     const overhead = props.camera.overhead
-    const targetPitch = angle(overhead ? 88 : props.camera.pitch)
+    const ahead = path.at(progress + 14)
+    const turn = Math.atan2(Math.sin(ahead.angle - p.angle), Math.cos(ahead.angle - p.angle))
+    const focus = !overhead && Math.abs(props.camera.rotation) < 1 ? Math.min(1, Math.abs(turn) * 0.78) : 0
+    const targetPitch = angle(overhead ? 88 : Math.min(65, props.camera.pitch + 16 * focus))
     pitch = T.MathUtils.lerp(pitch, targetPitch, blend)
     distance = T.MathUtils.lerp(distance, (overhead ? 3.25 : 1) * props.camera.distance, blend)
     rotation = blendAngle(rotation, angle(props.camera.rotation), blend)
-    yaw = blendAngle(yaw, p.angle, blend)
+    yaw = blendAngle(yaw, p.angle + turn * 0.32 * focus, blend)
     const behind = path.at(progress - distance * 0.65)
     const tunnel = p.tunnel || behind.tunnel
     const cutaway = overhead || Math.abs(rotation) > 0.31 || distance > 17 || pitch > angle(24)
     enclosure.visible = !cutaway
-    const bearing = blendAngle(yaw, behind.angle, 0.37) + rotation
+    const bearing = blendAngle(yaw, behind.angle, 0.16) + rotation
     const horizontal = Math.cos(pitch) * distance
     camera.position.copy(car.position)
     camera.position.x -= Math.sin(bearing) * horizontal
@@ -122,17 +136,19 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
   document.addEventListener('visibilitychange', schedule)
   remake()
   yaw = path.at(progress).angle
+  settle = performance.now() + 650
   resize()
 
   return {
     update(next: Props) {
-      const reroute = props.route !== next.route
+      const reroute = props.route.points !== next.route.points
+      const context = props.route !== next.route
       const rebuild = props.theme !== next.theme || props.night !== next.night
       const paint = props.vehicle.color !== next.vehicle.color || props.vehicle.model !== next.vehicle.model
       const zoom = props.camera !== next.camera
       const movement = props.progress !== next.progress
       props = next
-      if (!reroute && !rebuild && !paint && !zoom && !movement) return
+      if (!context && !rebuild && !paint && !zoom && !movement) return
       if (rebuild) {
         scene.remove(road, car)
         disposeTree(scene)
@@ -147,10 +163,16 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
         scene.add(car)
       }
       const jump = reroute || Math.abs(progress - props.progress) > 80
+      if (jump || movement) {
+        const now = performance.now()
+        glideStart = progress
+        glideDuration = props.live && !jump && props.progress > progress ? Math.min(now - lastMove, 850) : 0
+        lastMove = now
+      }
       if (jump) progress = props.progress
-      if (jump || rebuild) remake()
+      if (jump || rebuild || context) remake()
       if (jump) yaw = path.at(progress).angle
-      if (zoom || movement) settle = performance.now() + 650
+      if (zoom || movement || context) settle = performance.now() + Math.max(650, glideDuration + 300)
       schedule()
     },
     dispose() {

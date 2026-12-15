@@ -10,12 +10,13 @@ export type Fix = Point & {
 export type GpsState = 'idle' | 'requesting' | 'tracking' | 'denied' | 'unavailable' | 'inaccurate'
 
 function browserFix({ coords, timestamp }: GeolocationPosition): Fix {
+  const heading = coords.heading
   return {
     lat: coords.latitude,
     lon: coords.longitude,
     accuracy: coords.accuracy,
     speed: coords.speed !== null && Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null,
-    heading: Number.isFinite(coords.heading) ? coords.heading : null,
+    heading: heading != null && heading >= 0 && heading < 360 ? heading : null,
     timestamp,
   }
 }

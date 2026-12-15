@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Place, Camera, RoutePreferences, Theme, Vehicle } from './types'
 
-export const defaultCamera: Camera = { pitch: 18, distance: 14, rotation: 0, overhead: false }
+export const defaultCamera: Camera = { pitch: 30, distance: 18, rotation: 0, overhead: false }
 export interface Settings {
   theme: Theme
   camera: Camera
@@ -17,14 +17,18 @@ export interface Settings {
   map: boolean
   north: boolean
   recents: Place[]
+  saved: Place[]
+  home?: Place
+  work?: Place
+  appearanceVersion: number
 }
 const defaults: Settings = {
   theme: 'realistic',
   camera: defaultCamera,
-  vehicle: { model: 'sport', color: '#edf4ff' },
+  vehicle: { model: 'sport', color: '#ffb430' },
   preferences: { avoidHighways: false, avoidTolls: false },
   highAccuracy: true,
-  night: true,
+  night: false,
   speedUnit: 'km/h',
   distanceUnit: 'km',
   volume: 0.85,
@@ -33,6 +37,8 @@ const defaults: Settings = {
   map: true,
   north: true,
   recents: [],
+  saved: [],
+  appearanceVersion: 2,
 }
 let connection: Promise<IDBDatabase> | undefined
 function database() {
@@ -48,7 +54,17 @@ async function read(): Promise<Settings> {
   const db = await database()
   return new Promise((resolve, reject) => {
     const request = db.transaction('app').objectStore('app').get('settings')
-    request.onsuccess = () => resolve({ ...defaults, ...request.result })
+    request.onsuccess = () => {
+      const stored: Partial<Settings> = request.result || {}
+      if (!stored.appearanceVersion) {
+        const camera = stored.camera
+        if (camera?.pitch === 18 && camera.distance === 14 && !camera.rotation && !camera.overhead)
+          delete stored.camera
+        if (stored.vehicle?.model === 'sport' && stored.vehicle.color === '#edf4ff') delete stored.vehicle
+        if (stored.theme === 'realistic' && !stored.vehicle && !stored.camera) delete stored.night
+      }
+      resolve({ ...defaults, ...stored })
+    }
     request.onerror = () => reject(request.error)
   })
 }

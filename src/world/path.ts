@@ -1,4 +1,4 @@
-import type { Point as Location, Route, Road, RoadSegment } from '../types'
+import type { Maneuver, Point as Location, Route, Road, RoadSegment } from '../types'
 import { sampleRoute } from '../navigation/geo'
 import type { Point } from './geometry'
 
@@ -13,8 +13,12 @@ export function toLocal(origin: Location, point: Location) {
 }
 
 export function roadSize(road?: RoadSegment | Road) {
-  const lanes = Math.min(10, Math.max(1, Math.round(road?.lanes || 2)))
-  const width = road?.width || lanes * 3.65
+  if (!road?.lanes) {
+    const width = Math.max(3, Math.min(36, road?.width || 6.5))
+    return { lanes: 1, width, half: width * 0.5 + 0.93 }
+  }
+  const lanes = Math.min(10, Math.max(1, Math.round(road.lanes)))
+  const width = Math.max(lanes * 2.95, Math.min(lanes * 4.6, road?.width || lanes * 3.65))
   return { lanes, width, half: width * 0.5 + 0.93 }
 }
 
@@ -49,15 +53,29 @@ export function offset(p: CrossSection, side: number, up: number, forward = 0): 
 export class RoadPath {
   readonly origin: Location
   private sections: RoadSegment[]
+  readonly approaches: Maneuver[]
   private route: Route
+  private measurements = new Map<number, { width: number; lane: number }>()
+  private positions = new Map<number, { x: number; z: number }>()
 
   constructor(route: Route, anchor: number) {
     this.route = route
     this.origin = sampleRoute(route, anchor)
     this.sections = route.segments?.filter((s) => s.end > anchor - 620 && s.start < anchor + 820) || []
+    this.approaches = route.maneuvers.filter(
+      (s) => s.lanes?.length && s.at > anchor - 620 && s.at < anchor + 820,
+    )
   }
 
   private point(at: number) {
+    const cached = this.positions.get(at)
+    if (cached) return cached
+    const position = this.source(at)
+    if (Number.isInteger(at)) this.positions.set(at, position)
+    return position
+  }
+
+  private source(at: number) {
     const d = clamp(at / this.route.meters) * this.route.meters
     const current = toLocal(this.origin, sampleRoute(this.route, d))
     if (at >= 0 && at <= this.route.meters) return current
@@ -79,48 +97,94 @@ export class RoadPath {
     const ascending = level(this.section(road.start - 0.1)) !== y && road.start > 0
     const descending = level(this.section(road.end + 0.1)) !== y && road.end < this.route.meters
     const distance = Math.min(ascending ? at - road.start : Infinity, descending ? road.end - at : Infinity)
-    return y * clamp(distance / Math.min(72, (road.end - road.start) * 0.22))
+    const ramp = Math.max(0.01, Math.min(80, (road.end - road.start) * 0.48))
+    const grade = Math.min(Math.abs(y), ramp * 0.11)
+    const t = clamp(distance / ramp)
+    return Math.sign(y) * grade * t * t * (3 - 2 * t)
+  }
+
+  private layout(d: number) {
+    const road = this.section(d)
+    if (road?.lanes) return roadSize(road)
+    const detail = this.sections.find((s) => s.lanes && d >= s.start && d <= s.end)
+    return roadSize(detail ?? road)
+  }
+
+  private measurement(at: number) {
+    let sample = this.measurements.get(at)
+    if (!sample) {
+      const { width, lanes } = this.layout(at)
+      sample = { width, lane: this.guidanceOffset(at, lanes, width) }
+      this.measurements.set(at, sample)
+    }
+    return sample
   }
 
   private guidanceOffset(d: number, lanes: number, width: number) {
     const laneWidth = width / lanes
     const base = lanes % 2 === 0 ? -0.5 * laneWidth : 0
-    if (!this.route.demo) return base
-    const step = this.route.maneuvers.find((step) => step.at >= d - 55 && step.at <= d + 110)
+    const step = this.approaches.find((step) => step.at >= d && step.at <= d + 75)
     if (!step?.lanes || step.lanes.length !== lanes) return base
-    const target = step.lanes.findIndex((lane) => lane.recommended)
+    let target = -1
+    const center = (lanes - 1) / 2
+    for (const [i, lane] of step.lanes.entries()) {
+      if (lane.recommended && (target < 0 || Math.abs(i - center) < Math.abs(target - center))) target = i
+    }
     if (target < 0) return base
     const delta = step.at - d
-    const factor = clamp(delta > 0 ? (110 - delta) / 66 : (55 + delta) / 46)
+    const factor = clamp(Math.min((75 - delta) / 27, delta / 8))
     const eased = factor * factor * (3 - 2 * factor)
     return base + ((target - (lanes - 1) / 2) * laneWidth - base) * eased
   }
 
   at(d: number): CrossSection {
-    const p = this.point(d),
-      prior = this.point(d - 2.5),
-      next = this.point(d + 2.5)
+    const p = this.point(d)
+    const entry = this.point(d - 8)
+    const exit = this.point(d + 8)
     const y = this.elevation(d),
       road = this.section(d)
-    const size = roadSize(road)
+    const size = this.layout(d)
+    // Blend widths across short lane transitions independently from the route's turn radius.
     let lane = 0,
       width = 0
-    for (let t = -6; t <= 6; t += 2) {
-      const sample = roadSize(this.section(d + t))
-      lane += this.guidanceOffset(d + t, sample.lanes, sample.width) / 7
-      width += sample.width / 7
+    const first = Math.floor(d) - 11
+    for (let at = first; at < first + 24; at++) {
+      const weight = (12 - Math.abs(at - d)) / 144
+      const sample = this.measurement(at)
+      lane += sample.lane * weight
+      width += sample.width * weight
     }
+    let x = 0,
+      z = 0,
+      dx = 0,
+      dz = 0
+    for (let i = Math.floor(d) - 7; i <= Math.floor(d) + 8; i++) {
+      const sample = this.point(i)
+      const delta = i - d
+      const weight = (8 - Math.abs(delta)) / 64
+      x += sample.x * weight
+      z += sample.z * weight
+      dx += sample.x * weight * delta
+      dz += sample.z * weight * delta
+    }
+    const bend = Math.abs(
+      Math.atan2(
+        (p.x - entry.x) * (exit.z - p.z) - (p.z - entry.z) * (exit.x - p.x),
+        (p.x - entry.x) * (exit.x - p.x) + (p.z - entry.z) * (exit.z - p.z),
+      ),
+    )
+    const approach = clamp(bend / 1.25)
     return {
-      x: (prior.x + 2 * p.x + next.x) / 4,
-      z: (prior.z + 2 * p.z + next.z) / 4,
+      x,
+      z,
       y,
       at: d,
-      angle: Math.atan2(next.x - prior.x, prior.z - next.z),
+      angle: Math.atan2(dx, -dz),
       slope: (this.elevation(d + 2) - this.elevation(d - 2)) / 4,
       lanes: size.lanes,
       width,
       half: width * 0.5 + 0.93,
-      shift: lane,
+      shift: lane * (1 - approach * approach * (3 - 2 * approach)),
       bridge: !!road?.bridge,
       tunnel: !!road?.tunnel,
     }

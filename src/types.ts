@@ -22,6 +22,8 @@ export type Maneuver = {
   at: number
   instruction: string
   road?: string
+  roundaboutExit?: number
+  roundabout?: 'enter' | 'exit'
   event: VoiceEvent
   lanes?: Lane[]
   exit?: string
@@ -39,6 +41,8 @@ export type Building = { points: Point[]; height?: number }
 export type RoadSegment = {
   start: number
   end: number
+  name?: string
+  speedLimit?: number
   lanes?: number
   width?: number
   bridge?: boolean
@@ -53,6 +57,7 @@ export type Route = {
   seconds: number
   maneuvers: Maneuver[]
   origin: Place
+  startRoad?: string
   destination: Place
   demo: boolean
   roads?: Road[]

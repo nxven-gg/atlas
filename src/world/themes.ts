@@ -4,7 +4,7 @@ import type { Theme } from '../types'
 const environments = {
   realistic: {
     sky: ['#071b3b', '#245290', '#a4b6d1'],
-    daytime: ['#2f75b5', '#89c0ed', '#e9edf3'],
+    daytime: ['#60c5ff', '#9ce2ff', '#e8f7ff'],
     ground: '#18283c',
     leaves: ['#17353d', '#325455', '#143540'],
     asphalt: '#3a4559',
@@ -105,8 +105,23 @@ export class ThemeManager {
 
   static resolve(id: Theme, night: boolean) {
     const base = environments[id]
+    const daylight = id === 'realistic' && !night
     return {
       ...base,
+      ...(daylight && {
+        ground: '#c1e5c6',
+        leaves: ['#64c779', '#92d558', '#43be92'],
+        towers: ['#f7fcff', '#edeaff', '#dff0ff', '#fff5de', '#e4f5f4'],
+        asphalt: '#65768e',
+        markings: '#ffffff',
+        rail: '#acbfd0',
+        edge: '#f5fbff',
+        sun: '#fffae5',
+        ribbon: '#009cff',
+        glow: '#7cfaff',
+        fog: 255,
+      }),
+      daylight,
       id,
       night,
       sky: night ? base.sky : base.daytime,
@@ -179,7 +194,7 @@ export function createSky(scene: T.Scene, theme: Look) {
   sky.renderOrder = -5
   scene.add(sky)
   scene.background = base
-  scene.fog = new T.Fog(theme.night ? mid : base, theme.night ? 42 : 95, theme.fog)
+  scene.fog = new T.Fog(theme.night ? mid : base, theme.daylight ? 20 : theme.night ? 42 : 95, theme.fog)
   const hemi = new T.HemisphereLight(
     theme.night ? '#cadcff' : '#e6f4ff',
     theme.night ? '#6d6887' : '#bcc0a1',

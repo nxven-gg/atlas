@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   ArrowUp,
   ArrowUpLeft,
@@ -37,6 +38,19 @@ function SymbolArrow({ direction }: { direction: string }) {
 }
 export function Turn({ step }: { step: Maneuver }) {
   if (step.event === 'arrived') return <Flag className="turn" strokeWidth={2.6} />
+  if (step.roundabout)
+    return (
+      <svg className="turn" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <g stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6">
+          <path d="M30 59V49a17 17 0 1 1 17-11M44 20 57 7M43 7h14v14" />
+        </g>
+        {step.roundaboutExit && (
+          <text x="31" y="38" fill="currentColor" textAnchor="middle" fontSize="17" fontWeight="800">
+            {step.roundaboutExit}
+          </text>
+        )}
+      </svg>
+    )
   const straight = !step.side && !step.event.includes('left') && !step.event.includes('right')
   const fork = step.event.startsWith('keep') || step.event.includes('highway')
   return (
@@ -127,13 +141,17 @@ export function Instruction({
           ))}
         </div>
       ) : (
-        <div className="no-lanes">Lane information unavailable</div>
+        <div className="no-lanes">
+          {nav.laneCount
+            ? nav.laneCount + (nav.laneCount === 1 ? ' lane' : ' lanes') + ' · No turn lane data'
+            : 'Lane information unavailable'}
+        </div>
       )}
     </button>
   )
 }
 
-function JunctionDiagram({ route, step }: { route: Route; step: Maneuver }) {
+const JunctionDiagram = memo(function JunctionDiagram({ route, step }: { route: Route; step: Maneuver }) {
   const at = step.at
   const center = sampleRoute(route, at)
   const theta = (bearing(sampleRoute(route, Math.max(0, at - 40)), center) * Math.PI) / 180
@@ -184,7 +202,7 @@ function JunctionDiagram({ route, step }: { route: Route; step: Maneuver }) {
       )}
     </svg>
   )
-}
+})
 
 export function Junction({ route, step, details }: { route: Route; step: Maneuver; details: () => void }) {
   return (
@@ -192,23 +210,30 @@ export function Junction({ route, step, details }: { route: Route; step: Maneuve
       <div className="junction-label">
         <Signpost size={16} />
         <span>
-          {step.exit
-            ? 'Exit ' + step.exit
-            : step.event === 'arrived'
-              ? 'Destination'
-              : route.demo
-                ? 'Junction view'
-                : 'Maneuver preview'}
+          {step.exit ? 'Exit ' + step.exit : step.event === 'arrived' ? 'Destination' : 'Junction view'}
         </span>
       </div>
       <JunctionDiagram route={route} step={step} />
     </button>
   )
 }
-export function Speed({ speed, unit }: { speed: number | null; unit: Settings['speedUnit'] }) {
+export function Speed({
+  speed,
+  unit,
+  limit,
+}: {
+  speed: number | null
+  unit: Settings['speedUnit']
+  limit?: number
+}) {
   const value = speed == null ? '–' : Math.round(speed * (unit === 'km/h' ? 3.6 : 2.23694))
   return (
     <div className="speed glass" aria-label={'Speed ' + value + ' ' + unit}>
+      {limit != null && limit > 0 && (
+        <div className="limit" aria-label={'Mapped limit ' + limit + ' km/h'}>
+          {unit === 'mph' ? Math.round(limit / 1.609344) : limit}
+        </div>
+      )}
       <svg viewBox="0 0 100 100" fill="none" strokeLinecap="round" strokeWidth="4" aria-hidden="true">
         <circle
           cx="50"

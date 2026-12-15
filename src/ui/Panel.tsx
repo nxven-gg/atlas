@@ -8,6 +8,9 @@ export type Screen =
   | 'Vehicle'
   | 'Camera'
   | 'Plan a drive'
+  | 'Saved places'
+  | 'Set home'
+  | 'Set work'
   | 'Route details'
   | 'Map credits'
   | 'Install ATLAS'
@@ -37,7 +40,7 @@ export function Panel({
   }, [])
   useEffect(() => {
     dialog.current?.querySelector('.panel-content')?.scrollTo(0, 0)
-    dialog.current?.querySelector<HTMLInputElement>('[data-current-input]')?.focus()
+    dialog.current?.querySelector<HTMLInputElement>('[data-current-input]')?.focus({ preventScroll: true })
   }, [title])
   return (
     <dialog

@@ -1,50 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Map as MapLibre, Marker, LngLatBounds, setWorkerUrl, type StyleSpecification } from 'maplibre-gl'
-import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import 'maplibre-gl/dist/maplibre-gl.css'
+import { Map as MapLibre, Marker, LngLatBounds } from 'maplibre-gl'
+import { baseMap, coords } from './base'
 import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
 import { distance } from '../navigation'
-import { enrich, styleURL } from './context'
+import { enrich } from './context'
 
-setWorkerUrl(worker)
-const coords = (p: Point): [number, number] => [p.lon, p.lat]
-const localStyle: StyleSpecification = {
-  version: 8,
-  sources: { city: { type: 'geojson', data: new URL('kl.json', document.baseURI).href } },
-  layers: [
-    { id: 'land', type: 'background', paint: { 'background-color': '#172232' } },
-    {
-      id: 'green',
-      type: 'fill',
-      source: 'city',
-      filter: ['==', 'kind', 'green'],
-      paint: { 'fill-color': '#183e3a' },
-    },
-    {
-      id: 'water',
-      type: 'fill',
-      source: 'city',
-      filter: ['==', 'kind', 'water'],
-      paint: { 'fill-color': '#134571' },
-    },
-    {
-      id: 'minor',
-      type: 'line',
-      source: 'city',
-      filter: ['==', 'kind', 'minor'],
-      paint: { 'line-color': '#344255', 'line-width': 1.8 },
-    },
-    {
-      id: 'main',
-      type: 'line',
-      source: 'city',
-      filter: ['==', 'kind', 'main'],
-      paint: { 'line-color': '#4a5a6b', 'line-width': 4 },
-    },
-  ],
-}
 interface Props {
+  night?: boolean
+  hidden?: boolean
   route: Route
   position: Point
   heading: number
@@ -56,40 +20,43 @@ interface Props {
   onContext: (route: Route) => void
 }
 
-function Sketch({ position, route, heading }: Props) {
+function Sketch({ position, route, heading, north }: Props) {
   const latScale = 111195
   const scale = Math.cos((position.lat * Math.PI) / 180)
   const point = (p: Point) =>
     [(p.lon - position.lon) * scale * latScale, (position.lat - p.lat) * latScale].join(',')
   return (
     <svg className="sketch" viewBox="-340 -425 680 680">
-      {route.roads?.map((road, i) => (
-        <polyline
-          key={i}
-          points={road.points.map(point).join(' ')}
-          fill="none"
-          stroke="#536880"
-          strokeWidth="10"
-        />
-      ))}
-      <polyline points={route.points.map(point).join(' ')} fill="none" stroke="#239aff" strokeWidth="16" />
+      <g transform={'rotate(' + (north ? 0 : -heading) + ')'}>
+        {route.roads?.map((road, i) => (
+          <polyline
+            key={i}
+            points={road.points.map(point).join(' ')}
+            fill="none"
+            stroke="#536880"
+            strokeWidth="10"
+          />
+        ))}
+        <polyline points={route.points.map(point).join(' ')} fill="none" stroke="#239aff" strokeWidth="16" />
+      </g>
       <path
         d="M0 -30L23 23L0 14L-23 23Z"
         fill="#067aff"
         stroke="white"
         strokeWidth={6}
-        transform={'rotate(' + heading + ')'}
+        transform={'rotate(' + (north ? heading : 0) + ')'}
       />
     </svg>
   )
 }
 
 export default function MapView(props: Props) {
-  const { route, position, heading, full, north, online } = props
+  const { route, position, heading, full, north, online, night = false, hidden = false } = props
   const latest = useRef(props)
   latest.current = props
   const div = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
+  const current = useRef<MapLibre | null>(null)
   const [failed, fail] = useState(false)
   const [follow, setFollow] = useState(true)
   const arrow = useRef<Marker | null>(null)
@@ -105,7 +72,7 @@ export default function MapView(props: Props) {
         container: div.current!,
         center: coords(latest.current.position),
         zoom,
-        style: route.demo ? localStyle : styleURL,
+        ...baseMap(night, !!route.demo),
         attributionControl: false,
         interactive: true,
         dragRotate: false,
@@ -117,8 +84,9 @@ export default function MapView(props: Props) {
       fail(true)
       return
     }
+    current.current = view
     const timer = setTimeout(() => {
-      if (!disposed && !view.isStyleLoaded()) fail(true)
+      if (!disposed && !view.getSource('atlas')) fail(true)
     }, 15000)
     const marker = document.createElement('div')
     marker.className = 'map-car'
@@ -128,9 +96,12 @@ export default function MapView(props: Props) {
       .setLngLat(coords(latest.current.position))
       .addTo(view)
     view.on('dragstart', () => setFollow(false))
-    view.on('error', (e) => {
-      if (!disposed && !view.getSource('atlas') && !('tile' in e)) fail(true)
+    view.on('error', (error) => {
+      if (disposed || 'tile' in error) return
+      if (('sourceId' in error && error.sourceId === 'openmaptiles') || !view.getSource('atlas')) fail(true)
     })
+    view.on('webglcontextlost', () => fail(true))
+    view.on('webglcontextrestored', () => fail(false))
     const observer = new ResizeObserver(() => view.resize())
     observer.observe(div.current!)
     view.once('load', () => {
@@ -146,52 +117,68 @@ export default function MapView(props: Props) {
         },
       })
       view.addLayer({
+        id: 'atlas-halo',
+        type: 'line',
+        source: 'atlas',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': night ? '#061635' : '#ffffff', 'line-width': 12, 'line-opacity': 0.84 },
+      })
+      view.addLayer({
         id: 'line-border',
         type: 'line',
         source: 'atlas',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#092144', 'line-width': 9 },
+        paint: { 'line-color': night ? '#0485fc' : '#0756ce', 'line-width': 9 },
       })
       view.addLayer({
         id: 'line',
         type: 'line',
         source: 'atlas',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#2da7ff', 'line-width': 5 },
+        paint: { 'line-color': night ? '#48ddff' : '#25c6ff', 'line-width': 5 },
       })
       const pin = document.createElement('div')
       pin.className = 'map-destination'
-      new Marker({ element: pin }).setLngLat(coords(route.points.at(-1)!)).addTo(view)
+      new Marker({ element: pin, rotation: -45, offset: [0, -15] })
+        .setLngLat(coords(route.points.at(-1)!))
+        .addTo(view)
       setMap(view)
       setFollow(true)
     })
     let last: Point | undefined
-    view.on('idle', () => {
+    const refreshContext = () => {
       if (disposed || route.demo || view.getZoom() < 14 || !view.isStyleLoaded()) return
       const here = latest.current.position
       const center = view.getCenter()
       if ((last && distance(last, here) < 140) || distance(here, { lon: center.lng, lat: center.lat }) > 200)
         return
-      last = here
-      latest.current.onContext(enrich(route, view, here))
-    })
+      const next = enrich(route, view, here)
+      if (next !== route) {
+        last = here
+        latest.current.onContext(next)
+      }
+    }
+    view.on('idle', refreshContext)
+    view.on('moveend', refreshContext)
     return () => {
       disposed = true
       clearTimeout(timer)
       observer.disconnect()
       setMap(undefined)
+      current.current = null
       arrow.current = null
       view.remove()
     }
-  }, [route, available])
+  }, [route, available, night])
   useEffect(() => {
-    if (!map || !arrow.current) return
+    if (!map || map !== current.current || !arrow.current) return
     map.resize()
     setFollow(true)
     map.setZoom(full ? 16 : zoom)
   }, [map, full, zoom])
   useEffect(() => {
-    if (!map || !arrow.current) return
+    if (!map || map !== current.current || !arrow.current) return
+    if (hidden && distance(position, { lat: map.getCenter().lat, lon: map.getCenter().lng }) < 65) return
     arrow.current.setLngLat(coords(position)).setRotation(heading)
     if (follow)
       map.jumpTo({
@@ -199,7 +186,7 @@ export default function MapView(props: Props) {
         bearing: north ? 0 : heading,
         padding: { top: full ? 36 : 28, bottom: 0, left: 0, right: 0 },
       })
-  }, [map, follow, position.lat, position.lon, heading, north, full])
+  }, [map, follow, position.lat, position.lon, heading, north, full, hidden])
   function overview() {
     if (!map) return
     const bounds = new LngLatBounds()
@@ -218,7 +205,10 @@ export default function MapView(props: Props) {
   }
   const fallback = failed || !available
   return (
-    <div className={'map-shell ' + (full ? 'map-full' : 'mini glass')}>
+    <div
+      className={'map-shell ' + (full ? 'map-full' : 'mini glass') + (hidden ? ' map-silent' : '')}
+      aria-hidden={hidden}
+    >
       <div className="cartography" ref={div} />
       {fallback && (
         <>

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Road, Route } from '../types'
+import type { Point } from './geometry'
 import type { Look } from './themes'
 import type { CrossSection } from './path'
 import { RoadPath, level, offset, roadSize, toLocal } from './path'
@@ -12,9 +13,9 @@ function paving(theme: Look) {
     const image = ctx.createImageData(size, size)
     for (let y = 0; y < size; y++)
       for (let x = 0; x < size; x++) {
-        const grain = (rng() - 0.45) * (theme.low ? 0 : theme.voxel ? 22 : 48)
+        const grain = (rng() - 0.45) * (theme.daylight ? 8 : theme.low ? 0 : theme.voxel ? 22 : 48)
         const u = x / size
-        const tracks = theme.detailed ? 15 * Math.cos((u - 0.25) * 4 * Math.PI) : 0
+        const tracks = theme.detailed && !theme.daylight ? 15 * Math.cos((u - 0.25) * 4 * Math.PI) : 0
         const value = 223 + grain + tracks
         const i = 4 * (y * size + x)
         image.data[i] = image.data[i + 1] = image.data[i + 2] = value
@@ -29,26 +30,101 @@ function paving(theme: Look) {
 function ribbonMap(theme: Look) {
   return canvasMap(128, 512, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 128, 0)
-    gradient.addColorStop(0, '#0d46ca')
-    gradient.addColorStop(0.035, theme.glow)
-    gradient.addColorStop(0.055, theme.ribbon)
-    gradient.addColorStop(0.5, theme.neon ? '#0042db' : '#155bed')
-    gradient.addColorStop(0.945, theme.ribbon)
-    gradient.addColorStop(0.965, theme.glow)
-    gradient.addColorStop(1, '#0d46ca')
+    const rim = theme.daylight ? '#0034ba' : '#0d46ca'
+    gradient.addColorStop(0, rim)
+    gradient.addColorStop(0.038, rim)
+    gradient.addColorStop(0.043, theme.glow)
+    gradient.addColorStop(0.065, theme.glow)
+    gradient.addColorStop(0.073, theme.ribbon)
+    gradient.addColorStop(0.5, theme.daylight ? '#0074fa' : theme.neon ? '#0042db' : '#155bed')
+    gradient.addColorStop(0.927, theme.ribbon)
+    gradient.addColorStop(0.935, theme.glow)
+    gradient.addColorStop(0.957, theme.glow)
+    gradient.addColorStop(0.962, rim)
+    gradient.addColorStop(1, rim)
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, 128, 512)
-    ctx.fillStyle = '#eafaff'
     ctx.beginPath()
-    ctx.moveTo(64, 159)
-    ctx.lineTo(107, 207)
-    ctx.lineTo(107, 232)
-    ctx.lineTo(64, 190)
-    ctx.lineTo(21, 232)
-    ctx.lineTo(21, 207)
-    ctx.closePath()
-    ctx.fill()
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.lineWidth = 13
+    ctx.strokeStyle = '#f5ffff'
+    ctx.moveTo(30, 224)
+    ctx.lineTo(64, 173)
+    ctx.lineTo(98, 224)
+    ctx.stroke()
   })
+}
+
+function paintLaneArrows(path: RoadPath, arrows: Surface, start: number, end: number) {
+  const painted = new Set<number>()
+  for (const step of path.approaches) {
+    if (!step.lanes) continue
+    const block = Math.floor((step.at - 21) / 11)
+    for (const n of [block, block - 2]) {
+      const at = n * 11 + 6.5
+      if (at < Math.max(start, 3) || at >= end || painted.has(n)) continue
+      const p = path.at(at)
+      const width = p.width / p.lanes
+      if (
+        p.lanes !== step.lanes.length ||
+        width < 2.9 ||
+        Math.cos(path.at(at + 2).angle - path.at(at - 2).angle) < 0.98
+      )
+        continue
+      painted.add(n)
+      for (const [i, lane] of step.lanes.entries()) {
+        const center = (i - (p.lanes - 1) / 2) * width
+        const color = lane.recommended ? '#ffffff' : lane.valid ? '#b1f7ff' : '#d5e4f4'
+        const singleTurn = lane.directions.length === 1 && lane.directions[0] !== 'uturn'
+        const centerShift = singleTurn
+          ? lane.directions[0].endsWith('left')
+            ? 0.34
+            : lane.directions[0].endsWith('right')
+              ? -0.34
+              : 0
+          : 0
+        const point = (x: number, z: number) => offset(p, center + centerShift + x, 0.074, z)
+        const bar = (x: number, z: number, ex: number, ez: number, thickness: number) => {
+          const length = Math.hypot(ex - x, ez - z)
+          const dx = ((ez - z) * thickness) / length,
+            dz = ((x - ex) * thickness) / length
+          arrows.quad(
+            point(x - dx, z - dz),
+            point(x + dx, z + dz),
+            point(ex + dx, ez + dz),
+            point(ex - dx, ez - dz),
+            color,
+          )
+        }
+        const tip = (a: Point, b: Point, c: Point) => arrows.quad(a, b, c, c, color)
+        if (!lane.directions.length) continue
+        bar(0, -1.6, 0, 0.35, 0.16)
+        for (const direction of lane.directions) {
+          if (direction === 'straight') {
+            bar(0, 0.3, 0, 0.98, 0.16)
+            tip(point(-0.62, 0.94), point(0, 1.92), point(0.62, 0.94))
+          } else if (direction === 'uturn') {
+            const side = step.side === 'left' ? -1 : 1
+            bar(0, 0, 0, 0.95, 0.16)
+            bar(-side * 0.16, 0.95, side * 0.94, 0.95, 0.16)
+            bar(side * 0.78, 0.95, side * 0.78, 0.22, 0.16)
+            tip(point(side * 0.3, 0.23), point(side * 0.78, -0.61), point(side * 1.26, 0.23))
+          } else if (direction.endsWith('left') || direction.endsWith('right')) {
+            const side = direction.endsWith('left') ? -1 : 1
+            if (direction.startsWith('slight') || direction.startsWith('merge')) {
+              bar(0, 0.18, side * 0.69, 1.03, 0.16)
+              tip(point(side * 0.18, 1.31), point(side * 1.08, 1.67), point(side * 1.04, 0.55))
+            } else {
+              bar(-side * 0.16, 0.35, side * 0.5, 0.35, 0.18)
+              tip(point(side * 0.42, 1.1), point(side * 1.24, 0.35), point(side * 0.42, -0.4))
+            }
+          }
+        }
+      }
+    }
+  }
+  return painted
 }
 
 function branchSections(path: RoadPath, road: Road) {
@@ -71,6 +147,39 @@ function branchSections(path: RoadPath, road: Road) {
       shift: 0,
     }
   })
+}
+
+function destinationMarker(root: T.Group, path: RoadPath, distance: number) {
+  const end = path.at(distance)
+  const map = canvasMap(160, 200, (ctx) => {
+    ctx.shadowColor = '#15264fb0'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 3
+    ctx.beginPath()
+    ctx.arc(80, 75, 64, 0.21 * Math.PI, 0.79 * Math.PI, true)
+    ctx.lineTo(80, 185)
+    ctx.closePath()
+    ctx.fillStyle = '#ff465e'
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 7
+    ctx.lineJoin = 'round'
+    ctx.stroke()
+    ctx.fillStyle = '#233550'
+    ctx.fillRect(42, 42, 8, 73)
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 5; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#233550'
+        ctx.fillRect(50 + x * 14, 42 + y * 13, 14, 13)
+      }
+    }
+  })
+  const pin = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, fog: false }))
+  pin.center.set(0.5, 0.06)
+  pin.scale.set(4.8, 6, 1)
+  pin.position.set(...offset(end, end.shift, 0.12))
+  root.add(pin)
 }
 
 function lampPool() {
@@ -105,6 +214,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     rails = new Surface(),
     ribbon = new Surface()
   const tunnel = new Surface(),
+    retainingWalls = new Surface(),
     pools = new Surface(),
     lights = new Surface(),
     glow = new Surface(),
@@ -115,11 +225,19 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     enclosure = new T.Group()
   root.add(enclosure)
   const pad = theme.voxel ? 0.03 : 0
-  const start = Math.max(route.demo ? -140 : -4, Math.floor((anchor - 395) / 2) * 2)
-  const end = Math.min(route.meters + (route.demo ? 110 : 3), anchor + 555)
-  const roadTone = new T.Color(theme.asphalt).multiplyScalar(theme.night ? 0.89 : 1.57)
+  const span = theme.daylight ? 360 : 555
+  const start = Math.max(route.demo ? -140 : -14, anchor - Math.min(395, span))
+  const end = Math.min(route.meters + (route.demo ? 110 : 3), anchor + span)
+  const roadTone = new T.Color(theme.asphalt).multiplyScalar(
+    theme.night ? 0.89 : theme.daylight ? 1.18 : 1.57,
+  )
+  const branchTone = theme.daylight ? '#9aaabe' : roadTone
+  const arrowBlocks = paintLaneArrows(path, lines, start, end)
   const segments: CrossSection[] = []
-  for (let d = start; d < end; d += 2) segments.push(path.at(d))
+  for (let d = start; d < end; d += 1) {
+    segments.push(path.at(d))
+    if (d < route.meters && d + 1 > route.meters) segments.push(path.at(route.meters))
+  }
   segments.push(path.at(end))
   const sections = [segments, ...(route.roads || []).map((road) => branchSections(path, road))]
   const branches = sections
@@ -141,18 +259,15 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         right: number,
         y: number,
         color: T.ColorRepresentation,
-        repeat = 0,
-        shift = 0,
+        endLeft = left,
+        endRight = right,
       ) => {
         target.quad(
-          offset(a, left + shift, y),
-          offset(a, right + shift, y),
-          offset(b, right + shift, y),
-          offset(b, left + shift, y),
+          offset(a, left, y),
+          offset(a, right, y),
+          offset(b, endRight, y),
+          offset(b, endLeft, y),
           color,
-          1,
-          length * repeat,
-          a.at * repeat,
         )
       }
       deck.quad(
@@ -160,31 +275,71 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         offset(a, a.half, 0),
         offset(b, b.half, 0),
         offset(b, -b.half, 0),
-        a.tunnel ? '#333846' : roadTone,
+        a.tunnel ? '#333846' : main ? roadTone : branchTone,
         a.lanes,
         length / 5,
         a.at / 5,
       )
-      for (let j = 1; j < a.lanes; j++) {
-        if (Math.floor(a.at / 4) % 2 === 0) {
-          const x = (j / a.lanes - 0.5) * a.width
-          strip(lines, x - 0.083, x + 0.083, 0.014, theme.markings)
+      const turning = Math.cos(b.angle - a.angle) < 0.997
+      const divider = main ? 0.102 : 0.07
+      if (!turning && Math.floor(a.at / 3) % 2 === 0 && a.lanes === b.lanes && (main || length <= 6)) {
+        for (let j = 1; j < a.lanes; j++) {
+          const fraction = j / a.lanes - 0.5
+          const x = fraction * a.width
+          const endX = fraction * b.width
+          strip(lines, x - divider, x + divider, 0.014, theme.markings, endX - divider, endX + divider)
         }
       }
       const nextPost = b.at - previousPost >= (a.bridge ? 13 : 8)
       if (nextPost) previousPost = b.at
       for (const side of [-1, 1]) {
-        const outer = side * a.half,
-          edge = outer - side * 0.73
-        strip(lines, edge - 0.082, edge + 0.082, 0.014, theme.markings)
-        strip(lines, outer - side * 0.35, outer, 0.012, theme.neon ? theme.edge : '#323a49')
-        if (a.tunnel) {
-          const x = outer + side * 0.32
-          const wall = (low: number, high: number, tint: string) => {
-            tunnel.quad(offset(a, x, low), offset(b, x, low), offset(b, x, high), offset(a, x, high), tint)
+        const outer = side * a.half
+        const endOuter = side * b.half
+        const margin = (from: number, to: number, height: number, color: string) =>
+          strip(
+            lines,
+            outer + side * from,
+            outer + side * to,
+            height,
+            color,
+            endOuter + side * from,
+            endOuter + side * to,
+          )
+        if (main && (!turning || a.half < 4)) {
+          margin(-0.8, -0.61, 0.014, theme.markings)
+          margin(-0.29, 0, 0.012, theme.neon ? theme.edge : theme.daylight ? '#445872' : '#323a49')
+        }
+        if (theme.daylight && main && !a.tunnel && !a.bridge && (!turning || a.half < 4)) {
+          margin(0, 0.24, -0.048, '#ffffff')
+          margin(0.24, 1.95, -0.049, '#dae2e9')
+          margin(1.95, 2.04, -0.05, '#ffffff')
+          if (Math.round(a.at) % 3 === 0) {
+            const left = outer + side * 0.24
+            const right = outer + side * 1.95
+            lines.quad(
+              offset(a, left, -0.047),
+              offset(a, right, -0.047),
+              offset(a, right, -0.047, 0.06),
+              offset(a, left, -0.047, 0.06),
+              '#b6c3ce',
+            )
           }
-          wall(0.1, 8.6, theme.neon ? '#352150' : '#303948')
-          wall(-0.12, 0.65, '#17202e')
+        }
+        if (a.tunnel) {
+          const x = outer
+          const wall = (surface: Surface, low: number, high: number, tint: string) => {
+            const endX = endOuter
+            surface.quad(
+              offset(a, x, low),
+              offset(b, endX, low),
+              offset(b, endX, high),
+              offset(a, x, high),
+              tint,
+            )
+          }
+          wall(tunnel, 1.7, 8.6, theme.neon ? '#352150' : '#303948')
+          wall(retainingWalls, 0.65, 1.7, theme.daylight ? '#506580' : '#334260')
+          wall(retainingWalls, -0.12, 0.65, '#17202e')
           for (let band = 1; band < 6; band++) {
             const h = band * 1.3
             const at = x - side * 0.035
@@ -197,28 +352,21 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
             )
           }
           lights.quad(
-            offset(a, outer, 1.25),
-            offset(b, outer, 1.25),
-            offset(b, outer, 1.41),
-            offset(a, outer, 1.41),
+            offset(a, outer - side * 0.035, 1.25),
+            offset(b, endOuter - side * 0.035, 1.25),
+            offset(b, endOuter - side * 0.035, 1.41),
+            offset(a, outer - side * 0.035, 1.41),
             theme.shoulder,
           )
           if (nextPost) {
             ceilingLights.add(theme.signal, ...offset(a, side * 3.2, 8.2), 0.4, 0.18, 3.6, -a.angle)
             const at = x - side * 0.06
-            flares.quad(
-              offset(a, at, 1, -4),
-              offset(a, at, 1, 4),
-              offset(a, at, 11, 4),
-              offset(a, at, 11, -4),
-              '#8297b6',
-            )
-            pools.quad(
-              offset(a, -a.half, 0.024, -5),
-              offset(a, a.half, 0.024, -5),
-              offset(a, a.half, 0.024, 5),
-              offset(a, -a.half, 0.024, 5),
-              theme.signal,
+            retainingWalls.quad(
+              offset(a, at, 0.08),
+              offset(a, at, 1.68),
+              offset(a, at, 1.68, 0.28),
+              offset(a, at, 0.08, 0.28),
+              theme.edge,
             )
           }
           continue
@@ -267,9 +415,10 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
       if (!main || b.at <= 0 || a.at >= route.meters) continue
       for (const [surface, w, t] of [
-        [ribbon, 1.23, 0.027],
-        [glow, 1.8, 0.021],
+        [ribbon, 1.32, 0.034],
+        [glow, 1.72, 0.021],
       ] as const) {
+        const arrow = arrowBlocks.has(Math.floor(a.at / 11))
         surface.quad(
           offset(a, a.shift - w, t),
           offset(a, a.shift + w, t),
@@ -277,8 +426,8 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
           offset(b, b.shift - w, t),
           surface === ribbon ? '#ffffff' : theme.ribbon,
           1,
-          length / 11,
-          a.at / 11,
+          arrow ? 0 : length / 11,
+          arrow ? 0 : a.at / 11,
         )
       }
     }
@@ -330,30 +479,40 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
       }
     }
   }
-  addLights()
+  if (!theme.daylight) addLights()
+  if (end >= route.meters) destinationMarker(root, path, route.meters)
   deck.addTo(root, { map: paving(theme) })
   lines.addTo(root)
   rails.addTo(root)
   tunnel.addTo(enclosure)
+  retainingWalls.addTo(root)
   ceilingLights.addTo(enclosure, new T.BoxGeometry(), false)
   lights.addTo(root)
   ribbon.addTo(root, { map: ribbonMap(theme) })
-  if (theme.night || sections.some((chain) => chain.some((p) => p.tunnel))) {
-    pools.addTo(root, {
-      map: lampPool(),
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      opacity: theme.neon ? 0.25 : 0.16,
-      transparent: true,
-    })
-    flares.addTo(root, {
-      map: flareMap(),
-      fog: false,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      opacity: 0.61,
-      transparent: true,
-    })
+  if (theme.night) {
+    const poolMap = lampPool()
+    const flare = flareMap()
+    if (
+      !pools.addTo(root, {
+        map: poolMap,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        opacity: theme.neon ? 0.25 : 0.16,
+        transparent: true,
+      })
+    )
+      poolMap.dispose()
+    if (
+      !flares.addTo(root, {
+        map: flare,
+        fog: false,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.61,
+        transparent: true,
+      })
+    )
+      flare.dispose()
   }
   glow.addTo(root, {
     transparent: true,

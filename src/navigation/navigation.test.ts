@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PbfWriter } from 'pbf'
 import type { VoiceEvent } from '../types'
 import { demoRoute } from './demo'
 import { guidance, Navigator } from './engine'
-import { bearing, distance, matchPosition, remainingSeconds, sampleRoute } from './geo'
+import { bearing, cumulativeDistances, distance, matchPosition, remainingSeconds, sampleRoute } from './geo'
 import { locate } from './geolocation'
 import { providerClient } from './http'
 import { calculateRoute, parsePlaces, searchPlaces } from './providers'
 import { decodePolyline, parseTrip } from './valhalla'
+import { encodeRoute, parseBinaryTrip } from './valhallaPbf'
 
 const settings = { avoidTolls: true, avoidHighways: false }
 const start = { name: 'Origin', lat: 3.141, lon: 101.702 }
@@ -46,12 +48,112 @@ function routeResponse() {
   }
 }
 
+function binaryResponse() {
+  const api = new PbfWriter()
+  function leg(section: number, body: (writer: PbfWriter) => void) {
+    api.writeMessage(
+      section,
+      (_, routes) => {
+        routes.writeMessage(
+          1,
+          (_, route) => {
+            route.writeMessage(1, (_, data) => body(data), null)
+          },
+          null,
+        )
+      },
+      null,
+    )
+  }
+  leg(2, (graph) => {
+    for (const [index, limit] of [50, 255, 0].entries()) {
+      graph.writeMessage(
+        6,
+        (_, node) => {
+          node.writeMessage(
+            1,
+            (_, edge) => {
+              edge.writeVarintField(7, index)
+              edge.writeVarintField(8, index + 1)
+              edge.writeVarintField(31, index === 0 ? 2 : 1)
+              edge.writeVarintField(36, limit)
+              if (index === 1) edge.writeBooleanField(13, true)
+              if (index === 2) edge.writeBooleanField(14, true)
+              if (index !== 0) return
+              edge.writeMessage(1, (_, name) => name.writeStringField(1, 'Jalan Perak'), null)
+              for (const mask of [8, 64]) {
+                edge.writeMessage(
+                  42,
+                  (_, lane) => {
+                    lane.writeVarintField(1, mask)
+                    if (mask === 64) {
+                      lane.writeVarintField(2, 2)
+                      lane.writeVarintField(3, mask)
+                    }
+                  },
+                  null,
+                )
+              }
+            },
+            null,
+          )
+        },
+        null,
+      )
+    }
+  })
+  leg(3, (directions) => {
+    const { shape, maneuvers } = routeResponse().trip.legs[0]
+    directions.writeMessage(5, (_, summary) => summary.writeDoubleField(2, 120), null)
+    directions.writeStringField(7, shape)
+    for (const step of maneuvers) {
+      directions.writeMessage(
+        6,
+        (_, maneuver) => {
+          maneuver.writeVarintField(1, step.type)
+          maneuver.writeStringField(2, step.instruction)
+          maneuver.writeDoubleField(5, step.time)
+          maneuver.writeVarintField(8, step.begin_shape_index)
+          maneuver.writeVarintField(9, step.end_shape_index)
+          maneuver.writeVarintField(29, step.begin_shape_index)
+        },
+        null,
+      )
+    }
+  })
+  return api.finish().slice()
+}
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('routing and search', () => {
+  it('reads edge lane guidance, structures and known speed limits from Valhalla PBF', () => {
+    const route = parseBinaryTrip(binaryResponse(), start, end)
+    expect(route.segments?.[0]).toMatchObject({ name: 'Jalan Perak', lanes: 2, speedLimit: 50 })
+    expect(route.segments?.[1]).toMatchObject({ tunnel: true, speedLimit: undefined })
+    expect(route.segments?.[2]).toMatchObject({ bridge: true, speedLimit: undefined })
+    expect(route.maneuvers[0].lanes).toMatchObject([
+      { directions: ['left'], recommended: false },
+      { directions: ['right'], recommended: true },
+    ])
+    expect(route.times).toEqual([0, 20, 60, 120])
+  })
+
+  it('keeps the starting road, roundabout direction and exit number', () => {
+    const data = routeResponse()
+    const { maneuvers } = data.trip.legs[0]
+    Object.assign(maneuvers[0], { street_names: ['Jalan Bangsar'] })
+    Object.assign(maneuvers[1], { type: 26, roundabout_exit_count: 3 })
+    maneuvers[2].type = 27
+    const route = parseTrip(data, start, end)
+    expect(route.startRoad).toBe('Jalan Bangsar')
+    expect(route.maneuvers[0]).toMatchObject({ roundabout: 'enter', roundaboutExit: 3 })
+    expect(route.maneuvers[1].roundabout).toBe('exit')
+  })
+
   it('decodes six-decimal shapes and interprets active and valid lane bitmasks', () => {
     const route = parseTrip(routeResponse(), start, end)
     expect(route.points).toHaveLength(4)
@@ -90,6 +192,25 @@ describe('routing and search', () => {
     await calculateRoute(start, end, settings)
     expect(fetch).toHaveBeenCalledTimes(1)
     const init = fetch.mock.calls[0][1]
+    expect(init.body).toEqual(encodeRoute(start, end, settings))
+    expect(new TextDecoder().decode(init.body as Uint8Array)).not.toContain('Destination')
+    expect(init.headers).toHaveProperty('Content-Type', 'application/x-protobuf')
+    expect(init.headers).toHaveProperty('X-Client-Id')
+  })
+
+  it('falls back to JSON at the same endpoint when binary routing is unsupported', async () => {
+    vi.resetModules()
+    const { calculateRoute } = await import('./providers')
+    vi.useFakeTimers()
+    const fetch = vi.fn(async (_url: string, _request: RequestInit) => Response.json(routeResponse()))
+    fetch.mockResolvedValueOnce(new Response(null, { status: 415 }))
+    vi.stubGlobal('fetch', fetch)
+    const trip = calculateRoute(end, start, settings)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await trip).demo).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls[0][0]).toBe(fetch.mock.calls[1][0])
+    const init = fetch.mock.calls[1][1]
     expect(JSON.parse(init.body as string)).toMatchObject({
       costing: 'auto',
       turn_lanes: true,
@@ -97,7 +218,6 @@ describe('routing and search', () => {
       costing_options: { auto: { use_tolls: 0 } },
     })
     expect(init.body).not.toContain('Destination')
-    expect(init.headers).toHaveProperty('X-Client-Id')
   })
 
   it('applies provider cooldown on rate limits and respects cancellation', async () => {
@@ -149,15 +269,15 @@ describe('navigation sessions', () => {
       },
       clearWatch,
     }
-    let timestamp = 1
+    let timestamp = Date.now() - 1000
     vi.stubGlobal('navigator', { geolocation })
-    const atPosition = (latitude: number, longitude: number, accuracy: number) => {
+    const atPosition = (latitude: number, longitude: number, accuracy: number, heading = 92) => {
       success({
         coords: {
           latitude,
           longitude,
           accuracy,
-          heading: 92,
+          heading,
           speed: 14,
         },
         timestamp: timestamp++,
@@ -177,6 +297,49 @@ describe('navigation sessions', () => {
     expect(bearing(liveRoute.points[0], sampleRoute(liveRoute, 8))).toBeLessThan(10)
     expect(distance(start, start)).toBe(0)
     expect(distance({ lat: 0, lon: 179.999 }, { lat: 0, lon: -179.999 })).toBeCloseTo(222.39, 1)
+  })
+
+  it('resolves an overlapping return leg with a moving GPS heading', () => {
+    const points = [start, { ...start, lon: start.lon + 0.002 }, start]
+    const route = { ...liveRoute, points, distances: cumulativeDistances(points) }
+    const fix = { ...start, lon: start.lon + 0.001 }
+    expect(matchPosition(route, fix, undefined, 90).progress).toBeCloseTo(route.distances[1] / 2)
+    expect(matchPosition(route, fix, undefined, 270).progress).toBeCloseTo(route.distances[1] * 1.5)
+  })
+
+  it('suppresses stale GPS readings and off-route speed signs', () => {
+    vi.useFakeTimers()
+    const route = parseBinaryTrip(binaryResponse(), start, end)
+    const { engine, atPosition } = session()
+    engine.preview(route)
+    engine.start('live')
+    const { lat, lon } = route.points[0]
+    atPosition(lat, lon, 6)
+    expect(guidance(engine.snapshot())).toMatchObject({
+      currentRoad: 'Jalan Perak',
+      laneCount: 2,
+      speedLimit: 50,
+    })
+    atPosition(lat + 0.0005, lon, 6)
+    expect(guidance(engine.snapshot())).toMatchObject({ offRoute: true, speedLimit: undefined })
+    vi.advanceTimersByTime(22_000)
+    const final = route.points.at(-1)!
+    atPosition(final.lat, final.lon, 8)
+    expect(guidance(engine.snapshot())).toMatchObject({ mode: 'live', gps: 'unavailable', speed: null })
+    engine.stop()
+  })
+
+  it('recalculates after sustained travel backwards along the same road', () => {
+    const { engine, atPosition, events } = session()
+    engine.preview(liveRoute)
+    engine.start('live')
+    for (const meters of [95, 57, 44, 30]) {
+      const fix = sampleRoute(liveRoute, meters)
+      const heading = bearing(fix, sampleRoute(liveRoute, meters - 5))
+      atPosition(fix.lat, fix.lon, 5, heading)
+    }
+    expect(events).toContain('recalculating')
+    engine.stop()
   })
 
   it('simulates movement only on request, pauses, resumes and arrives exactly once', () => {
