@@ -23,6 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
+          VITE_PAGES_PREVIEW: 'true'
           VITE_PHOTON_URL: ${{ vars.VITE_PHOTON_URL }}
           VITE_VALHALLA_URL: ${{ vars.VITE_VALHALLA_URL }}
           VITE_VALHALLA_CLIENT_ID: ${{ vars.VITE_VALHALLA_CLIENT_ID }}

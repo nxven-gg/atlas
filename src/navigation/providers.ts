@@ -4,9 +4,10 @@ import { providerClient } from './http'
 import { parseTrip } from './valhalla'
 
 const base = new URL(import.meta.env.BASE_URL, globalThis.location?.href ?? 'http://localhost/')
+const routeEndpoint = import.meta.env.VITE_VALHALLA_URL?.trim()
 
 export const providers = {
-  valhalla: import.meta.env.VITE_VALHALLA_URL || 'https://valhalla1.openstreetmap.de/route',
+  valhalla: routeEndpoint || (import.meta.env.VITE_PAGES_PREVIEW === 'true' ? '' : 'https://valhalla1.openstreetmap.de/route'),
   photon: import.meta.env.VITE_PHOTON_URL || 'https://photon.komoot.io/api/',
   clientId: import.meta.env.VITE_VALHALLA_CLIENT_ID || 'ATLAS ' + base.host + base.pathname,
 }
@@ -68,6 +69,7 @@ export async function calculateRoute(
   prefs: RoutePreferences,
   signal?: AbortSignal,
 ) {
+  if (!providers.valhalla) throw new Error('Live routing is unavailable in this preview. Try the Kuala Lumpur demo.')
   if (!validPoint(origin) || !validPoint(destination))
     throw new Error('Choose a valid origin and destination.')
   if (distance(origin, destination) < 10) throw new Error('Choose a destination farther from the start.')
