@@ -1,0 +1,16 @@
+ATLAS demo map
+© OpenStreetMap contributors — https://www.openstreetmap.org/copyright
+OpenFreeMap — https://openfreemap.org/
+OpenMapTiles — https://openmaptiles.org/
+
+kl.json is a modified extract of OpenStreetMap data distributed under the Open
+Database License (ODbL) 1.0. The machine-readable extract is included next to
+this file. License text available at https://opendatacommons.org/licenses/odbl/1-0/
+
+Source tile from OpenFreeMap, z13 x6410 y4024, planet snapshot 20261214_190122_pt.
+Selected transportation, land cover, park and water features were converted
+to GeoJSON. Coordinates were rounded to five decimals and properties grouped
+as main, minor, green or water for the local demo.
+
+The demonstration route, lane assignments and 3D scenery are illustrative.
+Never use the demonstration to navigate a real trip.

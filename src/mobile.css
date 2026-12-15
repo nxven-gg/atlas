@@ -1,0 +1,724 @@
+@media (max-width: 1110px) {
+  .trip {
+    gap: 10px;
+    padding: 11px 11px 11px 16px;
+  }
+  .stats span + span {
+    padding-left: 12px;
+    margin-left: 12px;
+  }
+  .stats strong {
+    font-size: 19px;
+  }
+  .actions .primary {
+    padding-inline: 13px;
+  }
+  .next {
+    width: 265px;
+  }
+  .instruction {
+    padding: 15px 17px 13px;
+  }
+  .instruction-main {
+    gap: 12px;
+  }
+  .instruction-text {
+    margin-top: 8px;
+  }
+  .lanes {
+    padding-top: 9px;
+    margin-top: 11px;
+  }
+}
+@media (max-width: 935px) {
+  :root {
+    --side: 185px;
+    --pad: 16px;
+  }
+  .stats span + span {
+    padding-left: 9px;
+    margin-left: 9px;
+  }
+  .search {
+    width: 195px;
+  }
+  .speed {
+    width: 78px;
+  }
+  .speed b {
+    font-size: 29px;
+  }
+  .trip {
+    gap: 12px;
+  }
+  .stats strong {
+    font-size: 17px;
+  }
+  .junction-label {
+    padding: 9px 13px;
+  }
+  .actions button,
+  .actions .primary {
+    min-width: 39px;
+    min-height: 42px;
+    height: 42px;
+  }
+  .next {
+    width: 246px;
+  }
+  .turn {
+    width: 45px;
+    height: 45px;
+  }
+  .numbers {
+    font-size: 38px;
+  }
+}
+@media (max-width: 815px) {
+  .trip {
+    gap: 14px;
+    bottom: var(--bottom);
+    padding: 11px 13px 11px 17px;
+  }
+  .junction,
+  .mini {
+    bottom: calc(var(--bottom) + 86px);
+  }
+  .speed {
+    bottom: calc(var(--bottom) + 99px + var(--side) * 0.65);
+  }
+  .hud {
+    gap: 8px;
+  }
+  .tools button,
+  .modes button,
+  .map-tools button {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 6px;
+  }
+  .brand > svg {
+    width: 30px;
+  }
+  .search {
+    height: 50px;
+  }
+  .next {
+    top: calc(var(--top) + 62px);
+  }
+  .modes {
+    top: 42%;
+  }
+  .map-tools {
+    top: 47%;
+  }
+  .sheet {
+    margin: auto;
+    right: 0;
+  }
+  .sheet.compact {
+    margin: auto auto var(--bottom);
+  }
+}
+@media (max-width: 650px) and (orientation: portrait) {
+  :root {
+    --pad: 14px;
+    --side: clamp(134px, 39vw, 188px);
+  }
+  .brand {
+    font-size: 19px;
+    letter-spacing: 0.115em;
+    gap: 5px;
+  }
+  .brand > svg {
+    width: 27px;
+  }
+  .badge {
+    font-size: 9px;
+    letter-spacing: 0.05em;
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  .badge i {
+    width: 5px;
+    height: 5px;
+  }
+  .hud {
+    gap: 7px;
+  }
+  .tools {
+    padding: 0;
+    border-radius: 15px;
+  }
+  .tools button,
+  .modes button,
+  .map-tools button {
+    height: 42px;
+    width: 42px;
+    min-width: 42px;
+  }
+  .hud button svg,
+  .modes button svg,
+  .map-tools svg {
+    width: 20px;
+  }
+  .search {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 15px;
+  }
+  .search span {
+    display: none;
+  }
+  .next {
+    width: calc(100% - var(--pad) * 2);
+    top: calc(var(--top) + 55px);
+  }
+  .instruction {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 50px 1fr 1.15fr;
+    column-gap: 9px;
+    border-radius: 19px;
+    padding: 13px 15px 11px;
+  }
+  .instruction-main {
+    display: contents;
+  }
+  .turn {
+    width: 44px;
+    height: 44px;
+  }
+  .instruction-main .turn {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .numbers {
+    font-size: clamp(26px, 7.1vw, 34px);
+    grid-row: 1;
+    grid-column: 2;
+    letter-spacing: -0.05em;
+  }
+  .hint {
+    display: none;
+  }
+  .instruction-text {
+    font-size: 14px;
+    margin: 0;
+    grid-column: 1/3;
+    grid-row: 2;
+    line-height: 1.27;
+    padding-top: 5px;
+  }
+  .instruction-text strong {
+    display: block;
+  }
+  .lanes,
+  .no-lanes {
+    border: none;
+    border-left: 1px solid var(--border);
+    padding: 0 0 0 10px;
+    margin: 0;
+    grid-row: 1/3;
+    grid-column: 3;
+    gap: 3px;
+    min-width: 0;
+  }
+  .lane {
+    height: 42px;
+    max-width: 43px;
+    border-radius: 9px;
+  }
+  .lane svg {
+    width: 23px;
+  }
+  .no-lanes {
+    font-size: 12px;
+  }
+  .approx {
+    font-size: 10px;
+    margin-top: 3px;
+  }
+  .alert {
+    max-width: calc(100% - 2 * var(--pad));
+    top: calc(var(--top) + 168px);
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  .speed {
+    width: 71px;
+    bottom: calc(var(--bottom) + 112px + var(--side) * 0.65);
+  }
+  .speed b {
+    font-size: 25px;
+  }
+  .speed span {
+    font-size: 10px;
+  }
+  .modes {
+    top: 43%;
+    border-radius: 16px;
+    padding: 1px;
+  }
+  .map-tools {
+    top: 45%;
+    padding: 1px;
+  }
+  .modes button {
+    height: 46px;
+    font-size: 14px;
+  }
+  .junction,
+  .mini {
+    height: calc(var(--side) * 0.69);
+    border-radius: 17px;
+    bottom: calc(var(--bottom) + 84px);
+  }
+  .junction-label {
+    gap: 6px;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  .junction-label svg {
+    width: 14px;
+  }
+  .enlarge {
+    padding: 6px;
+  }
+  .north,
+  .enlarge svg {
+    padding: 5px;
+  }
+  .north {
+    top: 6px;
+    left: 6px;
+    font-size: 10px;
+  }
+  .credits {
+    font-size: 9px;
+    padding: 4px 8px;
+  }
+  .map-full .credits {
+    bottom: calc(var(--bottom) + 84px);
+  }
+  .flat .speed {
+    bottom: calc(var(--bottom) + 87px);
+  }
+  .trip {
+    width: calc(100% - 2 * var(--pad));
+    gap: 7px;
+    justify-content: space-between;
+    padding: 12px 10px 12px 13px;
+    border-radius: 18px;
+  }
+  .stats {
+    flex: 1;
+    justify-content: space-evenly;
+  }
+  .stats strong {
+    font-size: clamp(15px, 4.1vw, 19px);
+  }
+  .stats span {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .stats span + span {
+    padding-left: 7px;
+    margin-left: 7px;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .actions .primary,
+  .actions button {
+    font-size: 14px;
+    padding-inline: 10px;
+    gap: 6px;
+    min-height: 44px;
+    min-width: 38px;
+  }
+  .actions .pause,
+  .actions button.stop {
+    padding-inline: 11px;
+  }
+  .actions button.rate {
+    padding-inline: 4px;
+  }
+  .sheet {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: none;
+  }
+  .sheet.compact {
+    margin: auto auto 0;
+  }
+  .sheet-body {
+    border-radius: 24px 24px 0 0;
+    max-height: calc(100dvh - var(--top));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .sheet header {
+    padding: 10px 13px 10px 18px;
+  }
+  .sheet h2 {
+    font-size: 21px;
+  }
+  .panel-content {
+    padding: 14px 17px 19px;
+  }
+}
+@media (max-width: 419px) {
+  .actions .start svg {
+    display: none;
+  }
+  .trip {
+    padding-left: 9px;
+    padding-right: 8px;
+  }
+  .stats strong {
+    font-size: 15px;
+  }
+  .stats span + span {
+    padding-left: 6px;
+    margin-left: 5px;
+  }
+  .actions .primary {
+    padding-inline: 11px;
+  }
+  .badge.live {
+    font-size: 9px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 374px) {
+  :root {
+    --pad: 9px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .brand > svg {
+    width: 22px;
+  }
+  .tools button {
+    width: 36px;
+    min-width: 36px;
+  }
+  .instruction {
+    grid-template-columns: 38px 1fr 1fr;
+    gap: 3px;
+  }
+  .instruction .turn {
+    width: 35px;
+  }
+  .instruction-text {
+    font-size: 13px;
+  }
+  .stats strong {
+    font-size: 13px;
+  }
+  .stats span {
+    font-size: 10px;
+  }
+  .actions .primary,
+  .actions button,
+  .actions button.stop {
+    min-width: 33px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .actions {
+    gap: 3px;
+  }
+  .speed {
+    width: 60px;
+  }
+  .speed b {
+    font-size: 22px;
+  }
+}
+@media (max-height: 740px) and (orientation: portrait) {
+  :root {
+    --side: min(36vw, 18dvh);
+    --pad: 10px;
+  }
+  .junction,
+  .mini {
+    bottom: calc(var(--bottom) + 75px);
+  }
+  .junction-label {
+    font-size: 10px;
+    padding: 4px 7px;
+  }
+  .speed {
+    bottom: calc(var(--bottom) + 102px + var(--side) * 0.65);
+    width: 62px;
+  }
+  .trip {
+    padding-block: 9px;
+  }
+  .speed b {
+    font-size: 20px;
+  }
+  .modes {
+    top: 46%;
+  }
+  .modes button {
+    height: 39px;
+  }
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  :root {
+    --pad: 11px;
+    --side: clamp(112px, 20vw, 178px);
+  }
+  .hud {
+    gap: 7px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  .brand > svg {
+    width: 24px;
+  }
+  .badge {
+    font-size: 9px;
+    padding: 4px 6px;
+  }
+  .tools,
+  .modes,
+  .map-tools,
+  .search {
+    padding: 1px;
+    border-radius: 13px;
+  }
+  .tools button,
+  .modes button,
+  .map-tools button {
+    width: 37px;
+    min-width: 37px;
+    height: 36px;
+    font-size: 13px;
+  }
+  .hud button svg,
+  .modes button svg,
+  .map-tools svg {
+    width: 18px;
+  }
+  .search {
+    height: 40px;
+    width: 40px;
+    justify-content: center;
+  }
+  .search span,
+  .hint {
+    display: none;
+  }
+  .modes {
+    top: 42%;
+  }
+  .next {
+    width: clamp(167px, 26vw, 255px);
+    top: calc(var(--top) + 45px);
+  }
+  .instruction {
+    border-radius: 14px;
+    padding: 9px 11px;
+  }
+  .numbers {
+    font-size: 26px;
+  }
+  .turn {
+    width: 33px;
+    height: 33px;
+  }
+  .instruction-text {
+    font-size: 12px;
+    line-height: 1.25;
+    -webkit-line-clamp: 2;
+  }
+  .lanes,
+  .no-lanes {
+    padding-top: 5px;
+    margin-top: 6px;
+    font-size: 11px;
+  }
+  .lane {
+    height: 26px;
+    border-radius: 7px;
+  }
+  .lane svg {
+    width: 19px;
+  }
+  .mini,
+  .junction {
+    bottom: var(--bottom);
+    height: calc(var(--side) * 0.59);
+    border-radius: 14px;
+  }
+  .junction-label {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .speed {
+    width: 60px;
+    left: calc(var(--inset) + var(--side) + 8px);
+    bottom: calc(var(--bottom) + 65px);
+  }
+  .speed b {
+    font-size: 20px;
+  }
+  .speed span {
+    font-size: 9px;
+  }
+  .trip {
+    width: max-content;
+    padding: 6px 9px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+  .stats span {
+    font-size: 10px;
+    gap: 2px;
+  }
+  .stats strong {
+    font-size: 14px;
+  }
+  .actions .primary,
+  .actions button,
+  .actions button.stop {
+    font-size: 12px;
+    min-width: 34px;
+    height: 37px;
+    min-height: 37px;
+    padding-inline: 8px;
+    border-radius: 10px;
+  }
+  .actions .start svg {
+    display: none;
+  }
+  .sheet {
+    margin: auto var(--right) auto auto;
+    width: min(420px, 75vw);
+  }
+  .map-tools {
+    top: auto;
+    bottom: var(--bottom);
+    transform: none;
+  }
+  .alert {
+    top: var(--top);
+    max-width: 33%;
+    font-size: 11px;
+  }
+}
+@media (orientation: landscape) and (max-width: 700px) {
+  .stats span + span {
+    padding-left: 4px;
+    margin-left: 4px;
+  }
+  .stats strong {
+    font-size: 12px;
+  }
+  .actions {
+    gap: 3px;
+  }
+  .trip {
+    gap: 5px;
+  }
+  .speed {
+    left: var(--inset);
+    bottom: calc(var(--bottom) + var(--side) * 0.59 + 5px);
+    width: 48px;
+  }
+  .speed b {
+    font-size: 17px;
+  }
+  .speed span {
+    font-size: 8px;
+  }
+}
+.recent-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border-radius: 14px;
+  font-size: 13px;
+  margin-top: 7px;
+  max-width: 100%;
+  font-weight: 500;
+}
+.recent-shortcut span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.approx {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  grid-template-columns: auto auto;
+  gap: 4px 9px;
+  align-items: center;
+  font-size: 11px;
+}
+.approx button,
+.approx a {
+  color: #9ddaff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+}
+.approx span {
+  grid-column: 1/-1;
+}
+@media (max-width: 395px) {
+  .brand:has(.simulation, .live) .wordmark {
+    display: none;
+  }
+  .hud .search {
+    flex-shrink: 0;
+    width: 41px;
+  }
+}
+@media (max-width: 349px) {
+  .wordmark {
+    display: none;
+  }
+  .tools button {
+    min-width: 39px;
+    width: 39px;
+  }
+}
+@media (orientation: portrait) and (max-width: 815px) {
+  .drive:has(.compact[open]) .driving-scene {
+    height: calc(100dvh - var(--sheet-height, 40dvh) + 18px) !important;
+  }
+  .drive:has(.compact[open]) :is(.hud, .next, .modes, .trip, .speed, .junction, .mini, .shade) {
+    visibility: hidden;
+  }
+  .sheet.compact .slider {
+    margin: 10px 0;
+  }
+  .sheet.compact .panel-content {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .sheet.compact .row {
+    min-height: 40px;
+    padding-block: 7px;
+  }
+  .sheet.compact .sheet-body {
+    max-height: 60dvh;
+  }
+  .next:has(.approx, .recent-shortcut) ~ .alert {
+    top: calc(var(--top) + 217px);
+  }
+}

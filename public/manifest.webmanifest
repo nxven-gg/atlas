@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "ATLAS · 3D Navigation",
+  "short_name": "ATLAS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a111e",
+  "theme_color": "#0a111e",
+  "icons": [
+    { "src": "atlas-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "atlas-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "atlas-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+*.log
+.npm-cache/
+package/
+npm.tgz
+.local/
+__pycache__/
+*.tsbuildinfo
+ATLAS-source.zip
+ATLAS-site.zip

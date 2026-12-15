@@ -1,0 +1,305 @@
+import type { Maneuver, Route, RoutePreferences, VoiceEvent } from '../types'
+import { demoRoute } from './demo'
+import { bearing, distance, matchPosition, remainingSeconds, sampleRoute, validPoint } from './geo'
+import { watchLocation, type Fix, type GpsState } from './geolocation'
+import { calculateRoute } from './providers'
+
+export type NavigationOptions = {
+  preferences: RoutePreferences
+  highAccuracy: boolean
+  onCue: (event: VoiceEvent, instruction: string) => void
+}
+type DriveMode = 'live' | 'simulation'
+type State = {
+  route: Route
+  mode: DriveMode | 'preview' | 'arrived'
+  paused: boolean
+  progress: number
+  rate: number
+  gps: GpsState
+  fix: Fix | null
+  error: string | null
+  offRoute: boolean
+  rerouting: boolean
+}
+
+function preview(route: Route, rate = 1): State {
+  return {
+    route,
+    mode: 'preview',
+    paused: false,
+    progress: 0,
+    rate,
+    fix: null,
+    gps: 'idle',
+    error: null,
+    offRoute: false,
+    rerouting: false,
+  }
+}
+
+function simulationSpeed(route: Route) {
+  return Math.min(35, Math.max(4, route.meters / Math.max(1, route.seconds)))
+}
+
+export function guidance(state: State) {
+  const { route, progress, mode, fix, paused } = state
+  const next =
+    route.maneuvers.find((step) => step.at >= progress) ?? route.maneuvers[route.maneuvers.length - 1]
+  const remaining = Math.max(0, route.meters - progress)
+  const sample = sampleRoute(route, progress)
+  const position = mode === 'live' && fix ? fix : sample
+  const course = bearing(sampleRoute(route, progress - 3), sampleRoute(route, progress + 5))
+  const speed =
+    mode === 'live' ? (fix?.speed ?? null) : mode === 'simulation' && !paused ? simulationSpeed(route) : 0
+  return {
+    ...state,
+    position,
+    speed,
+    remaining,
+    next,
+    seconds: remainingSeconds(route, progress),
+    nextDistance: Math.max(0, next.at - progress),
+    heading: mode === 'live' ? (fix?.heading ?? course) : course,
+  }
+}
+
+export class Navigator {
+  options: NavigationOptions
+  private state = preview(demoRoute)
+  private listeners = new Set<() => void>()
+  private stopWatch?: () => void
+  private timer?: ReturnType<typeof setInterval>
+  private timeout?: ReturnType<typeof setTimeout>
+  private request?: AbortController
+  private generation = 0
+  private misses = 0
+  private attempts = 0
+  private lastRecalculation = -Infinity
+  private firstFix = true
+  private cues = new Set<string>()
+
+  constructor(options: NavigationOptions) {
+    this.options = options
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  snapshot = () => this.state
+
+  private update(fields: Partial<State>) {
+    this.state = { ...this.state, ...fields }
+    this.listeners.forEach((listener) => listener())
+  }
+
+  private cancelRouteRequest() {
+    this.request?.abort()
+    this.request = undefined
+  }
+
+  dispose = () => {
+    this.generation++
+    this.stopWatch?.()
+    this.stopWatch = undefined
+    clearInterval(this.timer)
+    clearTimeout(this.timeout)
+    this.cancelRouteRequest()
+    this.firstFix = true
+    this.lastRecalculation = -Infinity
+    this.misses = 0
+    this.attempts = 0
+    this.cues.clear()
+  }
+
+  preview = (route: Route) => {
+    this.dispose()
+    this.update(preview(route, this.state.rate))
+  }
+
+  stop = () => this.preview(this.state.route)
+  setRate = (rate: number) => {
+    if (Number.isFinite(rate)) this.update({ rate: Math.min(32, Math.max(0.25, rate)) })
+  }
+  pause = () => {
+    if (this.state.mode === 'simulation') {
+      clearInterval(this.timer)
+      this.update({ paused: true })
+    }
+  }
+  resume = () => {
+    if (this.state.mode === 'simulation' && this.state.paused) {
+      this.update({ paused: false })
+      this.simulate()
+    }
+  }
+
+  start = (mode: DriveMode) => {
+    const { route, rate } = this.state
+    this.dispose()
+    if (mode === 'live' && route.demo) {
+      this.update({ ...preview(route, rate), error: 'Select a real route to start GPS navigation.' })
+      return
+    }
+    this.update({ ...preview(route, rate), mode, gps: mode === 'live' ? 'requesting' : 'idle' })
+    if (mode === 'simulation') {
+      this.simulate()
+      return
+    }
+    const token = this.generation
+    const fail = (gps: 'denied' | 'unavailable', error: string) => {
+      if (token !== this.generation) return
+      clearTimeout(this.timeout)
+      this.cancelRouteRequest()
+      if (gps === 'denied') {
+        this.dispose()
+        this.update({ ...preview(this.state.route, rate), gps, error })
+      } else {
+        this.update({ gps, error, rerouting: false, fix: null })
+      }
+    }
+    try {
+      this.stopWatch = watchLocation(
+        this.options.highAccuracy,
+        (fix) => {
+          if (token !== this.generation) return
+          clearTimeout(this.timeout)
+          this.timeout = setTimeout(
+            () => fail('unavailable', 'GPS signal lost. Waiting for a new position.'),
+            20000,
+          )
+          this.positionChanged(fix)
+        },
+        fail,
+      )
+    } catch (error) {
+      this.update({ mode: 'preview', gps: 'unavailable', error: (error as Error).message })
+    }
+  }
+
+  private simulate() {
+    let time = performance.now()
+    this.advance(this.state.progress)
+    this.timer = setInterval(() => {
+      const now = performance.now()
+      const dt = Math.min(1, (now - time) / 1000)
+      time = now
+      this.advance(this.state.progress + simulationSpeed(this.state.route) * this.state.rate * dt)
+    }, 100)
+  }
+
+  private positionChanged(fix: Fix, rematch = false) {
+    if (!rematch && this.state.fix && fix.timestamp <= this.state.fix.timestamp) return
+    if (!validPoint(fix) || !Number.isFinite(fix.accuracy) || fix.accuracy > 60) {
+      this.cancelRouteRequest()
+      this.update({
+        gps: 'inaccurate',
+        fix,
+        error: 'Weak GPS accuracy. Waiting for a better position.',
+        rerouting: false,
+      })
+      return
+    }
+    const { route, progress, rerouting } = this.state
+    const match = matchPosition(route, fix, this.firstFix ? undefined : progress)
+    const tracking = { gps: 'tracking' as const, fix }
+    if (match.offset > Math.max(30, fix.accuracy * 1.35)) {
+      this.misses++
+      const due = this.attempts < 3 && performance.now() - this.lastRecalculation >= 30_000
+      const shouldRoute = !rerouting && due && (this.misses >= 3 || match.offset > 150)
+      this.update({
+        ...tracking,
+        offRoute: true,
+        error: !due && !rerouting ? this.state.error : null,
+      })
+      if (shouldRoute) void this.recalculate(fix)
+      return
+    }
+    this.cancelRouteRequest()
+    this.misses = 0
+    this.attempts = 0
+    const remaining = route.meters - match.progress
+    const arrived =
+      remaining <= 18 && fix.accuracy <= 30 && distance(fix, route.points[route.points.length - 1]) <= 22
+    const matched =
+      this.firstFix || progress - match.progress > 25 ? match.progress : Math.max(progress, match.progress)
+    this.firstFix = false
+    this.advance(arrived ? route.meters : Math.min(route.meters - 0.01, matched), {
+      ...tracking,
+      rerouting: false,
+      offRoute: false,
+      error: null,
+    })
+  }
+
+  private async recalculate(fix: Fix) {
+    const request = new AbortController()
+    this.request = request
+    this.lastRecalculation = performance.now()
+    this.attempts++
+    this.update({ rerouting: true, error: null })
+    this.options.onCue('recalculating', 'Recalculating route.')
+    try {
+      const route = await calculateRoute(
+        { lat: fix.lat, lon: fix.lon, name: 'Current location' },
+        this.state.route.destination,
+        this.options.preferences,
+        request.signal,
+      )
+      if (request.signal.aborted) return
+      this.request = undefined
+      this.cues.clear()
+      this.firstFix = true
+      this.misses = 0
+      this.update({
+        route,
+        progress: 0,
+        offRoute: false,
+        rerouting: false,
+        error: 'Move closer to the new route.',
+      })
+      this.positionChanged(this.state.fix ?? fix, true)
+    } catch (error) {
+      if (request.signal.aborted) return
+      this.request = undefined
+      const detail = this.attempts >= 3 ? ' Automatic retries paused. Restart navigation to retry.' : ''
+      this.update({ rerouting: false, error: (error as Error).message + detail })
+    }
+  }
+
+  private advance(progress: number, fields: Partial<State> = {}) {
+    const { route } = this.state
+    if (progress >= route.meters) {
+      this.dispose()
+      this.update({ ...fields, progress: route.meters, mode: 'arrived', gps: 'idle', rerouting: false })
+      this.options.onCue('arrived', route.maneuvers[route.maneuvers.length - 1].instruction)
+      return
+    }
+    this.update({ ...fields, progress })
+    const { next, nextDistance } = guidance(this.state)
+    this.announce(next, nextDistance)
+  }
+
+  private announce(step: Maneuver, meters: number) {
+    const key = String(step.at)
+    if (step.event === 'arrived') {
+      if (meters <= 150 && !this.cues.has(key)) {
+        this.cues.add(key)
+        this.options.onCue('approaching', 'Approaching your destination.')
+      }
+      return
+    }
+    if (this.cues.has(key)) return
+    if (meters <= 65) {
+      this.cues.add(key)
+      this.options.onCue(step.event, step.instruction)
+    } else if (meters <= 260 && !this.cues.has(key + '-ahead')) {
+      this.cues.add(key + '-ahead')
+      this.options.onCue('junction', 'Ahead. ' + step.instruction)
+    }
+  }
+}
