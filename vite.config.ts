@@ -14,7 +14,7 @@ export default defineConfig({
       writeBundle(options) {
         const dir = resolve(options.dir || 'dist')
         const files = readdirSync(dir, { recursive: true, withFileTypes: true })
-          .filter((item) => item.isFile() && item.name !== 'sw.js')
+          .filter((item) => item.isFile() && item.name !== 'sw.js' && !item.name.endsWith('.gz'))
           .map((item) => relative(dir, resolve(item.parentPath, item.name)).replaceAll('\\', '/'))
           .sort()
         const hash = createHash('sha256')

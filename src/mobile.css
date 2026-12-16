@@ -80,12 +80,11 @@
     bottom: var(--bottom);
     padding: 11px 13px 11px 17px;
   }
-  .junction,
   .mini {
     bottom: calc(var(--bottom) + 86px);
   }
   .speed {
-    bottom: calc(var(--bottom) + 99px + var(--side) * 0.65);
+    bottom: calc(var(--bottom) + 92px);
   }
   .hud {
     gap: 8px;
@@ -252,8 +251,8 @@
     padding: 8px 12px;
   }
   .speed {
-    width: 71px;
-    bottom: calc(var(--bottom) + 112px + var(--side) * 0.65);
+    width: 74px;
+    bottom: calc(var(--bottom) + 88px);
   }
   .speed b {
     font-size: 25px;
@@ -448,17 +447,12 @@
     --side: min(36vw, 18dvh);
     --pad: 10px;
   }
-  .junction,
   .mini {
     bottom: calc(var(--bottom) + 75px);
   }
-  .junction-label {
-    font-size: 10px;
-    padding: 4px 7px;
-  }
   .speed {
-    bottom: calc(var(--bottom) + 102px + var(--side) * 0.65);
-    width: 62px;
+    bottom: calc(var(--bottom) + 78px);
+    width: 66px;
   }
   .trip {
     padding-block: 9px;
@@ -567,9 +561,9 @@
     padding: 4px 7px;
   }
   .speed {
-    width: 60px;
-    left: calc(var(--inset) + var(--side) + 8px);
-    bottom: calc(var(--bottom) + 65px);
+    width: 62px;
+    left: var(--inset);
+    bottom: var(--bottom);
   }
   .speed b {
     font-size: 20px;
@@ -634,8 +628,8 @@
   }
   .speed {
     left: var(--inset);
-    bottom: calc(var(--bottom) + var(--side) * 0.59 + 5px);
-    width: 48px;
+    bottom: var(--bottom);
+    width: 52px;
   }
   .speed b {
     font-size: 17px;

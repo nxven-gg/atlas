@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { inMalaysia } from './navigation/malaysia'
 import type { Place, Camera, RoutePreferences, Theme, Vehicle } from './types'
 
 export const defaultCamera: Camera = { pitch: 30, distance: 18, rotation: 0, overhead: false }
@@ -20,6 +21,7 @@ export interface Settings {
   saved: Place[]
   home?: Place
   work?: Place
+  googleApiKey?: string
   appearanceVersion: number
 }
 const defaults: Settings = {
@@ -91,9 +93,21 @@ export function useSettings() {
     if (ready && !failed) write(settings).catch(() => setFailed(true))
   }, [settings, ready, failed])
   function update(change: Partial<Settings>) {
-    set((previous) => ({ ...previous, ...change }))
+    set((previous) => {
+      const next = { ...previous, ...change }
+      // Keep existing international bookmarks in storage while the UI is Malaysia-only.
+      if (change.saved) next.saved = [...change.saved, ...previous.saved.filter(p => !inMalaysia(p))]
+      return next
+    })
   }
-  return { settings, update, ready, failed }
+  const domestic = useMemo(() => ({
+    ...settings,
+    home: settings.home && inMalaysia(settings.home) ? settings.home : undefined,
+    work: settings.work && inMalaysia(settings.work) ? settings.work : undefined,
+    saved: settings.saved.filter(inMalaysia),
+    recents: settings.recents.filter(inMalaysia),
+  }), [settings])
+  return { settings:domestic, update, ready, failed }
 }
 export function formatDistance(meters: number, unit: Settings['distanceUnit']) {
   if (unit === 'mi')

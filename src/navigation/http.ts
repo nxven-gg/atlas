@@ -1,6 +1,6 @@
 export class UnsupportedRouteFormat extends Error {}
 
-export function providerClient<T>(name: string, maxEntries: number, ttl: number) {
+export function providerClient<T>(name: string, maxEntries: number, ttl: number, minGapMs = 1100) {
   let nextRequest = 0
   let blockedUntil = 0
   let queue = Promise.resolve()
@@ -17,7 +17,7 @@ export function providerClient<T>(name: string, maxEntries: number, ttl: number)
     if (nextRequest > Date.now())
       await new Promise((resolve) => setTimeout(resolve, nextRequest - Date.now()))
     signal?.throwIfAborted()
-    nextRequest = Date.now() + 1100
+    nextRequest = Date.now() + minGapMs
     const timeout = new AbortController()
     const timer = setTimeout(() => timeout.abort(), 15000)
     const cancel = () => timeout.abort()

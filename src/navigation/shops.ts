@@ -1,0 +1,117 @@
+import type { Place, Point } from '../types'
+import { distance } from './geo'
+import { inMalaysia } from './malaysia'
+
+export const shopFolder = './my-202611/'
+const cache = new Map<string,Promise<string>>()
+
+// The build script uses the same Unicode normalization and three-character prefix.
+export function shopWords(name: string): string[] {
+  return name.toLowerCase().normalize('NFKD').replace(/[\p{M}'’]/gu,'').match(/[\p{L}\p{N}]+/gu) ?? []
+}
+
+export function shardNumber(word:string) {
+  let h=0
+  for (const c of Array.from(word).slice(0,3)) h=(h*31+c.codePointAt(0)!)%384
+  return h
+}
+
+async function loadFile(file:string) {
+  const response=await fetch(shopFolder+file+'.gz', {signal:AbortSignal.timeout?.(8000)})
+  if (!response.ok) throw new Error('Business directory unavailable.')
+  const data = new Uint8Array(await response.arrayBuffer())
+  // Static hosts can either serve a gzip file or decode it via Content-Encoding.
+  if (data[0]===31 && data[1]===139) {
+    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return new Response(stream).text()
+  }
+  return new TextDecoder().decode(data)
+}
+
+export async function shopFile(file:string) {
+  const hit=cache.get(file)
+  if(hit) return hit
+  if(cache.size>=8) cache.delete(cache.keys().next().value!)
+  const pending=loadFile(file).catch(error=>{
+    cache.delete(file)
+    throw error
+  })
+  cache.set(file,pending)
+  return pending
+}
+
+export function readShop(row:string) {
+  const [lat,lon,name,town,state,category]=row.split('\t')
+  return {lat:Number(lat)/1e5,lon:Number(lon)/1e5,name,town,state,category}
+}
+
+const common = new Set(['kedai','runcit','restoran','restaurant','cafe','pasar','mini','shop','warung','klinik','bengkel','sdn','bhd','the','dan'])
+function label(category:string) {
+  if (/auto|vehicle/.test(category)) return 'Automotive'
+  if (/cafe|coffee/.test(category)) return 'Café'
+  if (/restaurant|eatery/.test(category)) return 'Restaurant'
+  if (/clinic/.test(category)) return 'Clinic'
+  if (/beauty/.test(category)) return 'Beauty'
+  if (/store|shopping|market/.test(category)) return 'Shop'
+  return category?.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())
+}
+
+export async function searchShops(query:string, bias?:Point, signal?:AbortSignal):Promise<Place[]>{
+  const words=shopWords(query)
+  const keys=words.filter(w=>w.length>=2 && w!=='sdn' && w!=='bhd')
+  if (!keys.length) return []
+  // One bucket for the distinctive name and at most one for a common prefix.
+  const primary=keys.find(k=>k.length>=3 && !common.has(k)) ?? keys[0]
+  const wanted=[...new Set([primary,keys[0]].map(shardNumber))]
+  const files=await Promise.all(wanted.map(n=>shopFile(String(n))))
+  signal?.throwIfAborted()
+  let hits:Place[]=[]
+  let lastYield=performance.now()
+  let rows=0
+  for (const file of files) {
+    for (const row of file.split('\n')) {
+      if(!row) continue
+      // A broad query like "kedai" can match thousands of shops. Keep typing
+      // responsive and drop obsolete results while the user refines a name.
+      if (++rows%400===0 && performance.now()-lastYield>9) {
+        await new Promise(resolve=>setTimeout(resolve,0))
+        signal?.throwIfAborted()
+        lastYield=performance.now()
+      }
+      const start=row.indexOf('\t',row.indexOf('\t')+1)+1
+      const name=row.slice(start,row.indexOf('\t',start))
+      const tokens=shopWords(name)
+      if(!tokens.some(t=>keys.some(q=>t.startsWith(q))))continue
+      const shop=readShop(row)
+      const terms=tokens.concat(shopWords(shop.town+' '+shop.state))
+      if(!words.every(q=>terms.some(w=>w.startsWith(q))) || !inMalaysia(shop)) continue
+      const detail = [...new Set([label(shop.category),shop.town,shop.state].filter(Boolean))].join(' · ')
+      hits.push({lat:shop.lat,lon:shop.lon,name,detail,source:'Overture'})
+      if (hits.length>=500) hits=rankResults(query,hits,bias,24)
+    }
+  }
+  return rankResults(query,hits,bias,14)
+}
+
+// Relevance beats proximity, then proximity helps disambiguate nearby branches.
+export function rankResults(query:string,results:Place[],bias?:Point,limit=20) {
+  const words=shopWords(query)
+  const search=words.join(' ')
+  const ranked=results.map((place,index)=>{
+    const tokens=shopWords(place.name)
+    const name=tokens.join(' ')
+    const matches=words.filter(w=>tokens.some(t=>t.startsWith(w))).length
+    const nearby=bias ? 12/(1+distance(place,bias)/8000) : 0
+    const lexical=name===search ? 75 : name.startsWith(search) ? 49 : name.includes(search) ? 41 : 0
+    const sourceBonus=place.source==='Google' ? 14 : place.source ? 0 : 5
+    const score=lexical+matches/Math.max(1,words.length)*40+nearby+sourceBonus
+    return {place,score,index,name}
+  }).sort((a,b)=>b.score-a.score || a.index-b.index)
+  const selected:typeof ranked=[]
+  for(const hit of ranked) {
+    if(selected.some(s=>s.name===hit.name && distance(s.place,hit.place)<75)) continue
+    selected.push(hit)
+    if(selected.length===limit)break
+  }
+  return selected.map(hit=>hit.place)
+}

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Navigation, ListOrdered, Square, Check, Pencil, LocateFixed } from 'lucide-react'
+import { Navigation, ListOrdered, Square, Check, Pencil, LocateFixed, Coins } from 'lucide-react'
 import type { Drive } from './Guidance'
 import type { Place, Route } from '../types'
-import { calculateRoute, distance } from '../navigation'
+import { calculateRoutes, distance, formatRM } from '../navigation'
 import { formatDistance, duration, type Settings } from '../storage'
 
 function Endpoint({ place, label }: { place: Place; label: 'A' | 'B' }) {
@@ -16,18 +16,22 @@ function Endpoint({ place, label }: { place: Place; label: 'A' | 'B' }) {
 
 export function Overview({
   nav,
+  routes,
   settings,
   start,
   edit,
   select,
+  pickRoute,
   details,
   cancel,
 }: {
   nav: Drive
+  routes: Route[]
   settings: Settings
   start: () => void
   edit: () => void
-  select: (route: Route) => void
+  select: (routes: Route[]) => void
+  pickRoute: (route: Route) => void
   details: () => void
   cancel: () => void
 }) {
@@ -43,9 +47,9 @@ export function Overview({
     setError('')
     try {
       const origin = { name: 'Current location', device: true, lat: nav.fix.lat, lon: nav.fix.lon }
-      const route = await calculateRoute(origin, destination, settings.preferences, controller.signal)
+      const options = await calculateRoutes(origin, destination, settings.preferences, controller.signal)
       if (!controller.signal.aborted) {
-        select(route)
+        select(options)
         start()
       }
     } catch (err) {
@@ -63,15 +67,74 @@ export function Overview({
         formatDistance(distance(far, points[0]), settings.distanceUnit) +
         ' away.'
       : nav.error || (waiting ? 'Getting your GPS position…' : ''))
+  const options = routes.length ? routes : [nav.route]
+  const activeToll = nav.route.toll
   return (
     <section className="route-sheet glass" aria-label="Driving route">
       <div className="route-heading">
         <strong>{duration(nav.seconds)}</strong>
         <span>{formatDistance(nav.remaining, settings.distanceUnit)}</span>
+        {activeToll?.hasToll ? (
+          <span className="toll-pill has-toll" title={activeToll.plazas.join(', ') || activeToll.highways.join(', ')}>
+            <Coins size={13} />
+            {activeToll.exact ? '' : '~'}
+            {formatRM(activeToll.estimatedRM)}
+          </span>
+        ) : (
+          <span className="toll-pill free">No tolls</span>
+        )}
         <button onClick={edit} disabled={!!request}>
-          <Pencil size={15} /> Edit route
+          <Pencil size={15} /> Edit
         </button>
       </div>
+      {options.length > 1 && (
+        <div className="route-options" role="listbox" aria-label="Route options">
+          {options.map((option, i) => {
+            const active = option === nav.route
+            const toll = option.toll
+            return (
+              <button
+                key={i}
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={'route-card ' + (active ? 'active' : '')}
+                onClick={() => pickRoute(option)}
+              >
+                <div className="route-card-top">
+                  <strong>{duration(option.seconds)}</strong>
+                  <span className="route-tag">{option.label || (i === 0 ? 'Fastest' : 'Alt ' + i)}</span>
+                </div>
+                <div className="route-card-meta">
+                  <span>{formatDistance(option.meters, settings.distanceUnit)}</span>
+                  {option.via && <span className="route-via">via {option.via}</span>}
+                </div>
+                <div className="route-card-toll">
+                  {toll?.hasToll ? (
+                    <span className="toll-pill has-toll">
+                      <Coins size={12} />
+                      Toll {toll.exact ? '' : '~'}
+                      {formatRM(toll.estimatedRM)}
+                    </span>
+                  ) : (
+                    <span className="toll-pill free">No tolls</span>
+                  )}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {activeToll?.hasToll && (activeToll.plazas.length > 0 || activeToll.highways.length > 0) && (
+        <div className="toll-detail">
+          <Coins size={14} />
+          <span>
+            {activeToll.plazas.length
+              ? 'Tolls: ' + activeToll.plazas.join(' · ')
+              : 'Tolled expressway: ' + activeToll.highways.join(', ')}
+          </span>
+        </div>
+      )}
       <div className="endpoints">
         <Endpoint place={origin} label="A" />
         <Endpoint place={destination} label="B" />
@@ -96,12 +159,6 @@ export function Overview({
             Cancel GPS
           </button>
         )}
-      </div>
-      <div className="attribution">
-        Routing by Valhalla · FOSSGIS{' '}
-        <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">
-          Fix map
-        </a>
       </div>
     </section>
   )

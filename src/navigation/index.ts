@@ -3,7 +3,9 @@ import { guidance, Navigator, type NavigationOptions } from './engine'
 
 export { bearing, distance, sampleRoute } from './geo'
 export { locate, type Fix, type GpsState } from './geolocation'
-export { calculateRoute, searchPlaces } from './providers'
+export { calculateRoute, calculateRoutes, searchPlaces } from './providers'
+export { formatRM } from './tolls'
+export { googleMapsSearchUrl, parseShareParams, parseSharedInput } from './googlePlaces'
 export type { NavigationOptions } from './engine'
 
 export function useNavigation(options: NavigationOptions) {

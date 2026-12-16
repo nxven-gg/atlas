@@ -119,6 +119,7 @@ export function matchPosition(route: Route, fix: Point, previous?: number, headi
   let best = Infinity
   let progress = 0
   let offset = Infinity
+  let bestAlignment = 1
   let root = indexes.get(route.points)
   if (!root) {
     root = bounds(route.points, 0, route.points.length - 1)
@@ -160,18 +161,20 @@ export function matchPosition(route: Route, fix: Point, previous?: number, headi
       const error = Math.hypot(x + dx * t, y + dy * t)
       const start = route.distances[index - 1]
       const at = start + (route.distances[index] - start) * t
-      // Prefer continuity at intersections. A distant segment still wins after a GPS gap.
+      // Prefer continuity and forward motion at intersections; a distant segment still wins after a GPS gap.
       const jump = previous === undefined ? 0 : Math.abs(previous - at)
-      // A reliable moving heading can disambiguate parallel roads or an overlapping return leg.
+      const backwardPenalty = previous !== undefined && at < previous - 8 ? Math.min(12, (previous - at) * 0.15) : 0
+      // A reliable moving heading strongly disambiguates parallel roads, slip roads, and return legs.
       const alignment = travel ? (dx * travel.x + dy * travel.y) / Math.hypot(dx, dy) : 1
-      const cost = error + Math.min(26, jump * 0.048) + 5 * (1 - Math.min(1, alignment))
+      const cost = error + Math.min(26, jump * 0.048) + backwardPenalty + 16 * (1 - Math.min(1, alignment))
       if (cost < best) {
         best = cost
         progress = at
         offset = error
+        bestAlignment = alignment
       }
     }
   }
   visit(root, 0)
-  return { progress, offset }
+  return { progress, offset, alignment: bestAlignment }
 }

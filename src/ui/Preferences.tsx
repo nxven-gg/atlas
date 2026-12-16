@@ -100,6 +100,7 @@ function Install() {
           Install ATLAS
         </button>
       )}
+      <p>On Android (Chrome), installing ATLAS also adds <strong>ATLAS</strong> to your Share menu so you can tap <strong>Share → ATLAS</strong> directly inside Google Maps.</p>
       <p>On iPhone, open ATLAS in Safari and choose Share → Add to Home Screen.</p>
       <p>In Chrome or Edge, choose Install app or Add to Home screen from the browser menu.</p>
       <p className="muted">
@@ -148,14 +149,21 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
   if (screen === 'Vehicle')
     return (
       <>
-        <div className="segments">
-          {(['sport', 'suv'] as const).map((model) => (
+        <div className="segments vehicle-grid">
+          {(
+            [
+              ['sport', 'Sport coupe'],
+              ['sedan', 'Sport sedan'],
+              ['suv', 'SUV'],
+              ['supercar', 'Supercar'],
+            ] as const
+          ).map(([model, label]) => (
             <button
               key={model}
               aria-pressed={vehicle.model === model}
               onClick={() => update({ vehicle: { ...vehicle, model } })}
             >
-              {model === 'sport' ? 'Sport coupe' : 'SUV'}
+              {label}
             </button>
           ))}
         </div>
@@ -163,12 +171,13 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         <div className="swatches">
           {Object.entries({
             Pearl: '#edf4ff',
-            Steel: '#7a93ae',
-            Graphite: '#252a38',
+            Titanium: '#899eb5',
+            Obsidian: '#1e2430',
             Cobalt: '#1976ff',
-            Red: '#db283b',
+            Crimson: '#e0243c',
             Amber: '#ffb430',
-            Mint: '#29dfac',
+            Emerald: '#1dd69a',
+            Violet: '#8d52ff',
           }).map(([name, paint]) => (
             <button
               key={paint}
@@ -249,6 +258,15 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
             © OpenStreetMap contributors
           </a>
+        </p>
+        <p>
+          Business listings from <a href="https://docs.overturemaps.org/guides/places/" target="_blank" rel="noreferrer">Overture Maps</a> · November 2026.
+          {' '}<a href="./PLACES-LICENSES.txt" target="_blank" rel="noreferrer">Sources and licences</a>
+        </p>
+        <p>
+          <a href="https://github.com/nxven-gg/atlas/blob/main/src/navigation/malaysia.geojson" target="_blank" rel="noreferrer">Malaysia boundary</a>
+          {' '}adapted from OpenStreetMap under the{' '}
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">Open Database License</a>.
         </p>
         <p>
           MapLibre GL JS · Photon by komoot · Routing by Valhalla and FOSSGIS.{' '}
@@ -343,6 +361,20 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         change={(avoidHighways) => update({ preferences: { ...s.preferences, avoidHighways } })}
       />
       <p className="muted">These preferences apply when a suitable alternative is available.</p>
+      <h3>Google Places search</h3>
+      <div className="place api-key-box">
+        <input
+          type="password"
+          aria-label="Google Places API key"
+          placeholder="Optional Google Places API key"
+          value={s.googleApiKey ?? ''}
+          onChange={(e) => update({ googleApiKey: e.target.value.trim() || undefined })}
+        />
+      </div>
+      <p className="muted">
+        Add a Google Places API (New) key to search every Google Maps business directly in ATLAS. Sharing from
+        Google Maps and pasting links works even without a key.
+      </p>
       <button className="row" onClick={() => open('Install ATLAS')}>
         <Download />
         <span>Install ATLAS</span>

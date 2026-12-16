@@ -1,6 +1,6 @@
 # ATLAS
 
-[Plan a drive](https://nxven-gg.github.io/atlas/?directions) between two places. Search, enter coordinates or choose a point on the map. The installable web app provides directions without GPS and live guidance with location access. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
+[Plan a drive](https://nxven-gg.github.io/atlas/?directions) between two places in Malaysia. Search, enter coordinates or choose a point on the map. The installable web app provides directions without GPS and live guidance with location access. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
 
 [Route map](docs/route.png) | [Phone preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
@@ -27,6 +27,14 @@ npm run preview
 ```
 
 Open the preview URL in a browser. Serve the files over HTTP on localhost or HTTPS on a host. Opening `index.html` directly from disk bypasses browser features that ATLAS needs.
+
+## Find a shop in Malaysia
+
+ATLAS combines Photon search with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 listings. Try a shop name with its town. At street zoom, tap a business label to select it. Listings can be missing, outdated or approximate.
+
+If a shop is missing, type its name, select **Drop a pin for this place**, and tap the entrance. Star the destination to find it again. You can also paste latitude and longitude or a full map link containing pin coordinates. Short links need to be opened separately to obtain the coordinates.
+
+The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road between them. Cross-border routes, including routes via Brunei, are unavailable. GPS guidance pauses outside the service area.
 
 ## Plan a drive
 
@@ -98,4 +106,4 @@ Keep the app in the foreground during GPS testing. Location accuracy, background
 | `public`, `src/sw.js`, `vite.config.ts` | Icons, manifest and versioned offline cache |
 | `tests`, `.github/workflows` | Browser checks and Pages release workflow |
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.
+See [business data credits and licences](public/PLACES-LICENSES.txt) and [index maintenance](docs/BUSINESSES.md). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { Road, Route } from '../types'
+import type { Maneuver, Road, Route } from '../types'
 import type { Point } from './geometry'
 import type { Look } from './themes'
 import type { CrossSection } from './path'
@@ -149,6 +149,143 @@ function branchSections(path: RoadPath, road: Road) {
   })
 }
 
+function turnBeacon(root: T.Group, path: RoadPath, step: Maneuver, theme: Look) {
+  if (step.event === 'arrived' || step.event === 'straight' || step.event === 'change-lane') return
+  const at = path.at(step.at)
+  const accent = theme.neon ? '#00f9ff' : '#ffb400'
+  const bg = theme.night ? '#0a1930e8' : '#083a96ee'
+  const map = canvasMap(192, 192, (ctx) => {
+    // Soft outer glow halo
+    const glow = ctx.createRadialGradient(96, 96, 26, 96, 96, 94)
+    glow.addColorStop(0, accent + '66')
+    glow.addColorStop(0.65, accent + '20')
+    glow.addColorStop(1, accent + '00')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, 192, 192)
+
+    // Sleek rounded badge
+    ctx.beginPath()
+    ctx.roundRect(26, 26, 140, 140, 34)
+    ctx.fillStyle = bg
+    ctx.fill()
+    ctx.lineWidth = 7
+    ctx.strokeStyle = accent
+    ctx.stroke()
+
+    // Crisp directional arrow inside badge
+    ctx.save()
+    ctx.translate(96, 96)
+    if (step.side === 'left') ctx.scale(-1, 1)
+    ctx.strokeStyle = '#ffffff'
+    ctx.fillStyle = '#ffffff'
+    ctx.lineWidth = 14
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    if (step.roundabout) {
+      ctx.beginPath()
+      ctx.arc(0, 2, 28, Math.PI * 0.65, Math.PI * 2.25)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(22, -26)
+      ctx.lineTo(42, -46)
+      ctx.moveTo(22, -46)
+      ctx.lineTo(42, -46)
+      ctx.lineTo(42, -26)
+      ctx.stroke()
+    } else if (step.event === 'uturn') {
+      ctx.beginPath()
+      ctx.moveTo(-26, 38)
+      ctx.lineTo(-26, -12)
+      ctx.arc(2, -12, 28, Math.PI, 0, false)
+      ctx.lineTo(30, 20)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(12, 6)
+      ctx.lineTo(30, 26)
+      ctx.lineTo(48, 6)
+      ctx.stroke()
+    } else if (step.event.startsWith('keep') || step.event.includes('highway')) {
+      ctx.beginPath()
+      ctx.moveTo(-20, 42)
+      ctx.lineTo(-20, 4)
+      ctx.quadraticCurveTo(-20, -14, -4, -26)
+      ctx.lineTo(28, -42)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(2, -46)
+      ctx.lineTo(32, -44)
+      ctx.lineTo(24, -14)
+      ctx.stroke()
+    } else {
+      // Standard left / right turn
+      ctx.beginPath()
+      ctx.moveTo(-28, 42)
+      ctx.lineTo(-28, 4)
+      ctx.quadraticCurveTo(-28, -22, -2, -22)
+      ctx.lineTo(34, -22)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(14, -44)
+      ctx.lineTo(38, -22)
+      ctx.lineTo(14, 0)
+      ctx.stroke()
+    }
+    ctx.restore()
+  })
+  const sign = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, fog: false }))
+  sign.center.set(0.5, 0.1)
+  sign.scale.set(4.5, 4.5, 1)
+  sign.position.set(...offset(at, at.shift, 3.3))
+  sign.renderOrder = 6
+  root.add(sign)
+}
+
+function addTurnChevrons(
+  root: T.Group,
+  route: Route,
+  path: RoadPath,
+  start: number,
+  end: number,
+  theme: Look,
+) {
+  const chevrons = new Surface()
+  const accent = theme.neon ? '#00f9ff' : '#ffb800'
+  for (const step of route.maneuvers) {
+    if (step.at < start || step.at > end) continue
+    if (step.event === 'arrived' || step.event === 'straight' || step.event === 'change-lane') continue
+    turnBeacon(root, path, step, theme)
+
+    // Glowing roadside chevron boards on the outer edge of the turn approach
+    const outerSide = step.side === 'left' ? 1 : -1
+    for (const delta of [-24, -14, -5]) {
+      const d = step.at + delta
+      if (d < start || d > end) continue
+      const p = path.at(d)
+      const edgeX = outerSide * (p.half + 0.55)
+      // Vertical high-visibility chevron board angled slightly toward driver
+      chevrons.quad(
+        offset(p, edgeX, 0.45, -0.75),
+        offset(p, edgeX, 0.45, 0.75),
+        offset(p, edgeX, 1.55, 0.75),
+        offset(p, edgeX, 1.55, -0.75),
+        accent,
+      )
+      // Ground highlight chevron painted on the turn approach
+      if (delta === -14 || delta === -5) {
+        const w = 1.65
+        chevrons.quad(
+          offset(p, p.shift - w, 0.06, -0.7),
+          offset(p, p.shift, 0.06, 0.9),
+          offset(p, p.shift + w, 0.06, -0.7),
+          offset(p, p.shift, 0.06, -0.05),
+          accent,
+        )
+      }
+    }
+  }
+  chevrons.addTo(root, { fog: false, side: T.DoubleSide })
+}
+
 function destinationMarker(root: T.Group, path: RoadPath, distance: number) {
   const end = path.at(distance)
   const map = canvasMap(160, 200, (ctx) => {
@@ -225,9 +362,17 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     enclosure = new T.Group()
   root.add(enclosure)
   const pad = theme.voxel ? 0.03 : 0
-  const span = theme.daylight ? 360 : 555
+  const span = theme.daylight ? 440 : 555
   const start = Math.max(-14, anchor - Math.min(395, span))
   const end = Math.min(route.meters + 3, anchor + span)
+  const turnZones = route.maneuvers.filter(
+    (step) =>
+      step.at >= start - 40 &&
+      step.at <= end + 40 &&
+      step.event !== 'arrived' &&
+      step.event !== 'straight' &&
+      step.event !== 'change-lane',
+  )
   const roadTone = new T.Color(theme.asphalt).multiplyScalar(
     theme.night ? 0.89 : theme.daylight ? 1.18 : 1.57,
   )
@@ -414,9 +559,10 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
       if (a.bridge && nextPost && a.y > 1)
         posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
       if (!main || b.at <= 0 || a.at >= route.meters) continue
+      const nearTurn = turnZones.some((step) => a.at >= step.at - 38 && a.at <= step.at + 8)
       for (const [surface, w, t] of [
         [ribbon, 1.32, 0.034],
-        [glow, 1.72, 0.021],
+        [glow, nearTurn ? 2.15 : 1.72, 0.021],
       ] as const) {
         const arrow = arrowBlocks.has(Math.floor(a.at / 11))
         surface.quad(
@@ -424,7 +570,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
           offset(a, a.shift + w, t),
           offset(b, b.shift + w, t),
           offset(b, b.shift - w, t),
-          surface === ribbon ? '#ffffff' : theme.ribbon,
+          surface === ribbon ? '#ffffff' : nearTurn ? (theme.neon ? '#00f9ff' : '#ffae00') : theme.ribbon,
           1,
           arrow ? 0 : length / 11,
           arrow ? 0 : a.at / 11,
@@ -479,6 +625,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     }
   }
   if (!theme.daylight) addLights()
+  addTurnChevrons(root, route, path, start, end, theme)
   if (end >= route.meters) destinationMarker(root, path, route.meters)
   deck.addTo(root, { map: paving(theme) })
   lines.addTo(root)

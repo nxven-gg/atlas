@@ -386,11 +386,61 @@
 }
 .drive .instruction {
   --border: #ffffff33;
-  background: #0559cb;
+  background: linear-gradient(135deg, #0663db, #0449ac);
   color: white;
   padding: 17px 19px 0;
   border-radius: 23px;
-  box-shadow: 0 6px 20px #06285f36;
+  box-shadow: 0 8px 26px #06285f44;
+  transition: box-shadow 0.25s ease, background 0.25s ease;
+}
+.drive .instruction.imminent {
+  background: linear-gradient(135deg, #0774f2, #054eb8);
+  box-shadow:
+    0 0 0 2.5px #ffbe2e,
+    0 10px 30px #06307866;
+}
+.drive[data-theme='cyberpunk'] .instruction {
+  background: linear-gradient(135deg, #421296, #181c68);
+  box-shadow: 0 8px 28px #4f12a855;
+}
+.drive[data-theme='cyberpunk'] .instruction.imminent {
+  box-shadow:
+    0 0 0 2.5px #00f9ff,
+    0 10px 30px #00d9ff55;
+}
+.drive[data-theme='cinematic'] .instruction {
+  background: linear-gradient(135deg, #1b3656, #2b2944);
+}
+.then-step {
+  margin-top: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 14px;
+  background: #0d2342eb;
+  color: #f0f7ff;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 100%;
+  box-shadow: 0 4px 14px #0618353b;
+}
+.then-step .then-label {
+  color: #7cd4ff;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  font-weight: 750;
+}
+.then-step .turn {
+  width: 20px;
+  height: 20px;
+  color: #ffcf54;
+}
+.then-step .then-road {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .instruction .turn {
   color: white;
@@ -625,10 +675,10 @@
     width: 27px;
   }
   .street {
-    bottom: calc(var(--bottom) + 84px + var(--side) * 0.69 + 8px);
+    bottom: calc(var(--bottom) + 92px);
     font-size: 12px;
-    max-width: 48%;
-    padding: 7px 11px;
+    max-width: 44%;
+    padding: 7px 12px;
   }
 }
 @media (max-width: 650px) and (orientation: portrait) {
@@ -752,9 +802,9 @@
 }
 @media (max-height: 740px) and (orientation: portrait) {
   .street {
-    bottom: calc(var(--bottom) + 79px + var(--side) * 0.69);
+    bottom: calc(var(--bottom) + 82px);
     font-size: 11px;
-    padding: 5px 8px;
+    padding: 5px 10px;
   }
   .home-map-buttons {
     bottom: calc(var(--bottom) + 201px);

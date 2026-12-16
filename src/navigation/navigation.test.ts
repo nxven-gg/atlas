@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PbfWriter } from 'pbf'
 import type { Route, VoiceEvent } from '../types'
+import { assertDomesticRoute } from './domestic'
 import { guidance, Navigator } from './engine'
 import { bearing, cumulativeDistances, distance, matchPosition, remainingSeconds, sampleRoute } from './geo'
 import { locate } from './geolocation'
@@ -60,7 +61,7 @@ function routeResponse() {
   }
 }
 
-function binaryResponse() {
+function binaryResponse(countries = ['MY'], crossesBorder = false) {
   const api = new PbfWriter()
   function leg(section: number, body: (writer: PbfWriter) => void) {
     api.writeMessage(
@@ -89,6 +90,7 @@ function binaryResponse() {
               edge.writeVarintField(8, index + 1)
               edge.writeVarintField(31, index === 0 ? 2 : 1)
               edge.writeVarintField(36, limit)
+              if (crossesBorder && index === 1) edge.writeBooleanField(58, true)
               if (index === 1) edge.writeBooleanField(13, true)
               if (index === 2) edge.writeBooleanField(14, true)
               if (index !== 0) return
@@ -109,10 +111,12 @@ function binaryResponse() {
             },
             null,
           )
+          if (index === 1 && countries.length > 1) node.writeVarintField(3, 1)
         },
         null,
       )
     }
+    for (const code of countries) graph.writeMessage(7, (_, admin) => admin.writeStringField(1, code), null)
   })
   leg(3, (directions) => {
     const { shape, maneuvers } = routeResponse().trip.legs[0]
@@ -142,6 +146,27 @@ afterEach(() => {
 })
 
 describe('routing and search', () => {
+  it('respects Valhalla country metadata and crossing flags without rejecting state boundaries', () => {
+    const domestic = parseBinaryTrip(binaryResponse(['MY', 'MY']), start, end)
+    expect(domestic.countries).toEqual(['MY'])
+    expect(() => assertDomesticRoute(domestic)).not.toThrow()
+    const international = parseBinaryTrip(binaryResponse(['MY', 'BN']), start, end)
+    expect(international.countries).toEqual(['MY', 'BN'])
+    expect(() => assertDomesticRoute(international)).toThrow('leaves Malaysia')
+    const crossing = parseBinaryTrip(binaryResponse(['MY'], true), start, end)
+    expect(crossing.crossesBorder).toBe(true)
+    expect(() => assertDomesticRoute(crossing)).toThrow('leaves Malaysia')
+  })
+
+  it('never retries an international route in a less detailed format', async () => {
+    vi.resetModules()
+    const { calculateRoute } = await import('./providers')
+    const fetch = vi.fn(async () => new Response(binaryResponse(['MY', 'BN'])))
+    vi.stubGlobal('fetch', fetch)
+    await expect(calculateRoute(start, end, settings)).rejects.toThrow('leaves Malaysia')
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('reads edge lane guidance, structures and known speed limits from Valhalla PBF', () => {
     const route = parseBinaryTrip(binaryResponse(), start, end)
     expect(route.segments?.[0]).toMatchObject({ name: 'Jalan Perak', lanes: 2, speedLimit: 50 })
@@ -393,7 +418,7 @@ describe('navigation sessions', () => {
     const { events, engine, report, atPosition } = session()
     engine.preview(liveRoute)
     engine.start()
-    atPosition(1.3, 103.8, 5)
+    atPosition(4.6, 101.08, 5)
     expect(engine.snapshot()?.error).toContain('selected start')
     // Still too far from the road, even though the endpoint is close.
     for (let i = 0; i < 4; i++) report(20, 5, 0.0005)
@@ -427,6 +452,33 @@ describe('navigation sessions', () => {
     report(125)
     expect(engine.snapshot()?.progress).toBeCloseTo(125)
     expect(engine.snapshot()?.waitingForStart).toBe(false)
+    engine.stop()
+  })
+
+  it('pauses cues and routing outside Malaysia and resumes on a domestic GPS fix', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { engine, report, atPosition, events } = session()
+    engine.preview(liveRoute)
+    engine.start()
+    report(5)
+    const progress = engine.snapshot()?.progress
+    events.length = 0
+    for (let i = 0; i < 4; i++) atPosition(1.3, 103.8, 6)
+    await Promise.resolve()
+    expect(guidance(engine.snapshot()!)).toMatchObject({
+      gps: 'outside',
+      fix: null,
+      rerouting: false,
+      currentRoad: undefined,
+      speedLimit: undefined,
+      progress,
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+    report(140)
+    expect(engine.snapshot()).toMatchObject({ gps: 'tracking', error: null })
+    expect(events).toEqual(['right'])
     engine.stop()
   })
 
@@ -474,7 +526,7 @@ describe('navigation sessions', () => {
     expect(engine.snapshot()).toBeNull()
   })
 
-  it('starts a new route on persistent deviation and rematches the latest fix', async () => {
+  it('starts a new route quickly on persistent deviation and rematches the latest fix', async () => {
     const fetch = vi.fn(async () => Response.json(routeResponse()))
     vi.stubGlobal('fetch', fetch)
     const { engine, report, atPosition } = session()
@@ -483,9 +535,8 @@ describe('navigation sessions', () => {
     report(2)
     const first = decodePolyline(routeResponse().trip.legs[0].shape)[0]
     report(10, 5, 0.0005)
-    report(12, 5, 0.0005)
     expect(engine.snapshot()?.rerouting).toBe(false)
-    report(13, 5, 0.0005)
+    report(12, 5, 0.0005)
     expect(engine.snapshot()?.rerouting).toBe(true)
     atPosition(first.lat, first.lon, 7)
     await vi.waitFor(() => expect(engine.snapshot()?.rerouting).toBe(false), { timeout: 2500 })

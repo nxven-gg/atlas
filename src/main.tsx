@@ -4,15 +4,15 @@ import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, Volu
 import { DrivingScene } from './world'
 import { guidance } from './voice'
 import { useSettings } from './storage'
-import { useNavigation, type Fix } from './navigation'
-import type { Route } from './types'
+import { parseShareParams, useNavigation, type Fix } from './navigation'
+import type { Route, Point } from './types'
 import { Planner, type Plan } from './ui/Planner'
 import { Saved, same } from './ui/Saved'
 import { Home } from './ui/Home'
 import { useKeepScreenOn } from './ui/KeepScreenOn'
 import { Panel, type Screen } from './ui/Panel'
 import { Preferences } from './ui/Preferences'
-import { Instruction, Junction, Speed, Steps } from './ui/Guidance'
+import { Instruction, Speed, Steps } from './ui/Guidance'
 import { Overview, Trip } from './ui/Trip'
 import './style.css'
 import './mobile.css'
@@ -20,6 +20,23 @@ import './ui/navigation.css'
 import './ui/directions.css'
 
 const MapView = lazy(() => import('./map/MapView'))
+
+function initialShareState(): { screens: Screen[]; plan: Plan } {
+  const params = new URLSearchParams(location.search)
+  try {
+    const shared = parseShareParams(location.search)
+    if (shared.kind === 'place') {
+      return { screens: ['Plan a drive'], plan: { To: shared.place } }
+    }
+    if (shared.kind === 'query') {
+      return { screens: ['Plan a drive'], plan: { field: 'To', query: shared.query } }
+    }
+  } catch {
+    const fallback = params.get('share_text') || params.get('share_url') || params.get('q') || ''
+    if (fallback) return { screens: ['Plan a drive'], plan: { field: 'To', query: fallback } }
+  }
+  return { screens: params.has('directions') ? ['Plan a drive'] : [], plan: {} }
+}
 
 function App() {
   const { settings: s, update, ready, failed } = useSettings()
@@ -30,15 +47,24 @@ function App() {
       void guidance.play(event, text)
     },
   })
-  const [screens, push] = useState<Screen[]>(() =>
-    new URLSearchParams(location.search).has('directions') ? ['Plan a drive'] : [],
-  )
+  const [boot] = useState(initialShareState)
+  const [screens, push] = useState<Screen[]>(boot.screens)
+  const [planning, setPlan] = useState<Plan>(boot.plan)
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('directions'))
+    const params = new URLSearchParams(location.search)
+    if (
+      params.has('directions') ||
+      params.has('share_title') ||
+      params.has('share_text') ||
+      params.has('share_url') ||
+      params.has('q') ||
+      params.has('geo')
+    )
       history.replaceState(null, '', location.pathname)
   }, [])
-  const [planning, setPlan] = useState<Plan>({})
+  const [routes, setRoutes] = useState<Route[]>([])
   const [picking, setPicking] = useState<Plan>()
+  const [mapCenter, setMapCenter] = useState<Point>()
   const [fix, setFix] = useState<Fix>()
   const home = !nav || !!picking
   const [full, fullMap] = useState(false)
@@ -54,13 +80,19 @@ function App() {
   const details = () => open('Route details')
   const overview =
     !!nav &&
-    (nav.mode === 'preview' || nav.waitingForStart || (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
+    (nav.mode === 'preview' ||
+      nav.gps === 'outside' ||
+      nav.waitingForStart ||
+      (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
   const editRoute = () => {
     if (!nav) return
     plan({ From: nav.route.origin, To: nav.route.destination })
   }
   useKeepScreenOn(nav?.mode === 'live')
+  useEffect(() => {
+    if (nav?.gps === 'outside') guidance.stop()
+  }, [nav?.gps])
   useEffect(() => {
     guidance.configure({ presetId: s.voiceId, volume: s.muted ? 0 : s.volume })
     if (s.muted) guidance.stop()
@@ -79,14 +111,22 @@ function App() {
     setPlan(initial)
     push(['Plan a drive'])
   }
-  function select(next: Route) {
+  function selectRoutes(options: Route[]) {
+    if (!options.length) return
     guidance.stop()
+    setRoutes(options)
+    const next = options[0]
     preview(next)
     setContext(undefined)
     fullMap(noGL)
     const d = next.destination
     update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
     close()
+  }
+  function pickRoute(next: Route) {
+    guidance.stop()
+    preview(next)
+    setContext(undefined)
   }
   function start() {
     void guidance.unlock()
@@ -97,6 +137,7 @@ function App() {
     if (nav?.fix && nav.fix.accuracy <= 60) setFix(nav.fix)
     nav?.stop()
     guidance.stop()
+    setRoutes([])
     setContext(undefined)
     fullMap(noGL)
     close()
@@ -124,10 +165,11 @@ function App() {
                   : ''))) ||
     (failed && 'Local storage unavailable. Changes are temporary.')
   const badge =
-    nav?.mode === 'arrived' ? 'Arrived' : 'GPS' + (nav?.fix ? ' ?' + Math.round(nav.fix.accuracy) + ' m' : '')
+    nav?.mode === 'arrived' ? 'Arrived' : 'GPS' + (nav?.fix ? ' ±' + Math.round(nav.fix.accuracy) + ' m' : '')
   if (!ready) return <div className="loading">ATLAS</div>
   return (
     <main
+      data-theme={s.theme}
       className={
         'drive ' +
         (home ? 'home-view ' : overview ? 'route-view ' : full ? 'flat ' : 'driving ') +
@@ -141,6 +183,7 @@ function App() {
           open={open}
           plan={plan}
           picking={picking}
+          onMapCenter={setMapCenter}
           cancelPick={() => plan(picking)}
           fix={fix}
           onFix={setFix}
@@ -151,6 +194,10 @@ function App() {
             <DrivingScene
               route={world}
               progress={nav.progress}
+              speed={nav.speed}
+              fixTimestamp={nav.fixTimestamp}
+              nextManeuverAt={nav.next.at}
+              nextEvent={nav.next.event}
               live={nav.mode === 'live'}
               camera={s.camera}
               vehicle={s.vehicle}
@@ -166,6 +213,8 @@ function App() {
           <Suspense fallback={null}>
             <MapView
               route={nav.route}
+              routes={routes}
+              onSelectRoute={pickRoute}
               overview={overview}
               position={nav.position}
               heading={nav.heading}
@@ -183,24 +232,19 @@ function App() {
             <Overview
               key={nav.route.origin.name + nav.route.destination.name}
               nav={nav}
+              routes={routes}
               settings={s}
               details={details}
               edit={editRoute}
               start={start}
-              select={select}
+              select={selectRoutes}
+              pickRoute={pickRoute}
               cancel={() => preview(nav.route)}
             />
           ) : (
             <>
               <div className="next">
                 <Instruction nav={nav} unit={s.distanceUnit} details={details} />
-                <div className="approx">
-                  {!full && <span>Approx. road layout</span>}
-                  <button onClick={() => open('Map credits')}>Valhalla · FOSSGIS</button>
-                  <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">
-                    Fix map
-                  </a>
-                </div>
               </div>
               <div className="modes glass">
                 <button
@@ -223,7 +267,6 @@ function App() {
                 )}
               </div>
               <Speed speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
-              {!full && world && <Junction route={world} step={nav.next} details={details} />}
               {!full && nav.currentRoad && (
                 <button className="street" onClick={details}>
                   {/^\d+$/.test(nav.currentRoad) ? 'Route ' : ''}
@@ -293,14 +336,15 @@ function App() {
         >
           {screen === 'Plan a drive' || screen === 'Set home' || screen === 'Set work' ? (
             <Planner
-              key={screen}
+              key={screen + (planning.query ?? '')}
+              mapCenter={mapCenter}
               settings={s}
               update={update}
               fix={nav?.fix ?? fix}
               onFix={setFix}
               initial={screen === 'Plan a drive' ? planning : {}}
               saveAs={screen === 'Set home' ? 'home' : screen === 'Set work' ? 'work' : undefined}
-              onRoute={select}
+              onRoute={selectRoutes}
               close={close}
               onPick={
                 home || overview

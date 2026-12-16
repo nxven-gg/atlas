@@ -14,7 +14,7 @@ import {
   Navigation,
   LoaderCircle,
 } from 'lucide-react'
-import type { Place } from '../types'
+import type { Place, Point } from '../types'
 import type { Settings } from '../storage'
 import { locate, type Fix } from '../navigation'
 import type { Screen } from './Panel'
@@ -36,9 +36,10 @@ type Props = {
   cancelPick: () => void
   fix?: Fix
   onFix: (fix: Fix) => void
+  onMapCenter: (point: Point) => void
 }
 
-export function Home({ settings, online, open, plan, picking, cancelPick, fix, onFix }: Props) {
+export function Home({ settings, online, open, plan, picking, cancelPick, fix, onFix, onMapCenter }: Props) {
   const [zoom, zoomBy] = useState(0)
   const [recenter, center] = useState(0)
   const [busy, locating] = useState(false)
@@ -79,6 +80,7 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
     }
   }, [])
   function pin(place: Place) {
+    if (picking?.pinName && place.source === 'Pin') place = { ...place, name: picking.pinName }
     const field = picking?.field || 'To'
     const next = { ...picking, [field]: place }
     plan({ ...next, field: field === 'From' ? 'To' : undefined })
@@ -96,6 +98,7 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
           night={settings.night}
           online={online}
           position={fix}
+          onMapCenter={onMapCenter}
           recenter={recenter}
           zoomDelta={zoom}
           onChoose={pin}

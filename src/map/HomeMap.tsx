@@ -3,7 +3,9 @@ import { Map as MapLibre, Marker, MercatorCoordinate, type MapMouseEvent } from 
 import { Info, MapPinned } from 'lucide-react'
 import type { Place, Point } from '../types'
 import { baseMap, coords } from './base'
-import { addPlaces } from './places'
+import { addPlaces, malaysiaCamera, showCoverage } from './places'
+import { addShopLayer } from './localShops'
+import { inMalaysia } from '../navigation/malaysia'
 
 type Position = Point & { accuracy?: number }
 interface Props {
@@ -13,6 +15,7 @@ interface Props {
   night: boolean
   online: boolean
   onChoose: (place: Place) => void
+  onMapCenter?: (point: Point) => void
   credits: () => void
 }
 
@@ -28,14 +31,49 @@ function choosePlace(event: MapMouseEvent, map: MapLibre): Place {
   const { lat, lng: lon } = event.lngLat
   const here = lat.toFixed(5) + ', ' + lon.toFixed(5)
   const hits = map.queryRenderedFeatures(event.point)
-  const label = hits.find((feature) => feature.sourceLayer === 'poi' && feature.geometry.type === 'Point')
+  let label = hits.find(
+    (feature) =>
+      (feature.sourceLayer === 'poi' || feature.layer.id === 'atlas-businesses') &&
+      feature.geometry.type === 'Point',
+  )
+  if (!label && map.getZoom() >= 16) {
+    // Give small icons a little touch slop. An exact label hit always wins.
+    const { x, y } = event.point
+    const layers = ['atlas-places', 'atlas-businesses'].filter((id) => map.getLayer(id))
+    const nearby = layers.length
+      ? map.queryRenderedFeatures(
+          [
+            [x - 6, y - 6],
+            [x + 6, y + 6],
+          ],
+          { layers },
+        )
+      : []
+    let best = 20
+    for (const item of nearby) {
+      if (item.geometry.type !== 'Point') continue
+      const [lng, lat] = item.geometry.coordinates
+      const gap = event.point.dist(map.project([lng, lat]))
+      if (gap < best) {
+        label = item
+        best = gap
+      }
+    }
+  }
   if (label?.geometry.type === 'Point') {
     const [x, y] = label.geometry.coordinates
-    const name = label.properties.name_en || label.properties.name
-    if (name) return { lat: y, lon: x, name: String(name), detail: y.toFixed(5) + ', ' + x.toFixed(5) }
+    const name = label.properties.name_en || label.properties.name || label.properties['name:ms']
+    if (name)
+      return {
+        lat: y,
+        lon: x,
+        name: String(name),
+        detail: label.properties.detail || y.toFixed(5) + ', ' + x.toFixed(5),
+        source: label.source === 'my-businesses' ? 'Overture' : undefined,
+      }
   }
   const street = hits.find((feature) => feature.sourceLayer === 'transportation_name')
-  return { lat, lon, name: street?.properties.name || 'Dropped pin', detail: here }
+  return { lat, lon, name: street?.properties.name || 'Dropped pin', detail: here, source: 'Pin' }
 }
 
 export default function HomeMap(props: Props) {
@@ -45,17 +83,21 @@ export default function HomeMap(props: Props) {
   const element = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
   const [failed, setFailed] = useState(false)
+  const [outside, setOutside] = useState(false)
   const [attempt, retry] = useState(0)
   const lastZoom = useRef(zoomDelta)
   const current = useRef<MapLibre | null>(null)
   const remembered = useRef<{ center: Point; zoom: number } | undefined>(undefined)
   const lastFocus = useRef<number | undefined>(undefined)
+  const lastCenter = useRef<Point | undefined>(undefined)
 
   useEffect(() => {
     setFailed(false)
+    setOutside(false)
     if (!online) return
     const host = element.current!
-    const fix = latest.current.position
+    const gps = latest.current.position
+    const fix = gps && inMalaysia(gps) ? gps : undefined
     const start = remembered.current?.center ?? fix ?? city
     let view: MapLibre
     let disposed = false
@@ -70,8 +112,9 @@ export default function HomeMap(props: Props) {
         canvasContextAttributes: { antialias: devicePixelRatio < 2 },
         center: coords(start),
         zoom: remembered.current?.zoom ?? (fix ? 15.6 : 14.45),
-        minZoom: 1,
+        minZoom: 4,
         maxZoom: 20,
+        transformConstrain: malaysiaCamera(),
         pitch: 28,
         maxPitch: 50,
         dragRotate: false,
@@ -102,12 +145,34 @@ export default function HomeMap(props: Props) {
     })
     view.on('webglcontextlost', () => setFailed(true))
     view.on('webglcontextrestored', () => setFailed(false))
+    function reportCenter() {
+      const { lat, lng: lon } = view.getCenter()
+      if (!inMalaysia({ lat, lon })) return
+      const last = lastCenter.current
+      if (last && Math.abs(last.lat - lat) < 0.0005 && Math.abs(last.lon - lon) < 0.0005) return
+      lastCenter.current = { lat, lon }
+      latest.current.onMapCenter?.({ lat, lon })
+    }
+    let warning: number | undefined
     view.once('load', () => {
       if (disposed) return
       clearTimeout(timeout)
       addPlaces(view, night)
+      addShopLayer(view, night)
+      showCoverage(view, night)
+      reportCenter()
+      view.on('moveend', reportCenter)
       view.on('click', (event) => {
-        if (!disposed) latest.current.onChoose(choosePlace(event, view))
+        if (disposed) return
+        const place = choosePlace(event, view)
+        clearTimeout(warning)
+        if (!inMalaysia(place)) {
+          setOutside(true)
+          warning = window.setTimeout(() => setOutside(false), 3400)
+          return
+        }
+        setOutside(false)
+        latest.current.onChoose(place)
       })
       setMap(view)
       setFailed(false)
@@ -115,6 +180,7 @@ export default function HomeMap(props: Props) {
     return () => {
       disposed = true
       clearTimeout(timeout)
+      clearTimeout(warning)
       observer.disconnect()
       const center = view.getCenter()
       remembered.current = { center: { lat: center.lat, lon: center.lng }, zoom: view.getZoom() }
@@ -133,7 +199,7 @@ export default function HomeMap(props: Props) {
   }, [map, zoomDelta])
 
   useEffect(() => {
-    if (!map || map !== current.current || !position) return
+    if (!map || map !== current.current || !position || !inMalaysia(position)) return
     if (lastFocus.current !== recenter) {
       lastFocus.current = recenter
       map.easeTo({ center: coords(position), zoom: 15.6, duration: 500 })
@@ -168,6 +234,11 @@ export default function HomeMap(props: Props) {
   return (
     <div className="home-map">
       <div className="cartography" ref={element} />
+      {outside && (
+        <div className="outside-malaysia glass" role="status">
+          <MapPinned size={18} /> Choose a location in Malaysia.
+        </div>
+      )}
       {(failed || !online) && (
         <div className="home-unavailable" role="status">
           <MapPinned />
@@ -184,7 +255,7 @@ export default function HomeMap(props: Props) {
         </div>
       )}
       <button className="credits" aria-label="Map credits" onClick={credits}>
-        <Info size={12} /> © OpenStreetMap
+        <Info size={12} /> © OpenStreetMap · Overture
       </button>
     </div>
   )

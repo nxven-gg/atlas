@@ -1,5 +1,6 @@
 import type { Lane, Maneuver, Place, Point, RoadSegment, Route, VoiceEvent } from '../types'
 import { cumulativeDistances, validPoint } from './geo'
+import { estimateTolls, routeVia } from './tolls'
 
 export type RawLane = { directions: number; active?: number; valid?: number }
 type Sign = { text: string }
@@ -14,8 +15,12 @@ export type Instruction = {
   roundabout_exit_count?: number
   sign?: { exit_number_elements?: Sign[]; exit_toward_elements?: Sign[] }
   lanes?: RawLane[]
+  toll?: boolean
 }
-type Trip = { legs: { shape: string; maneuvers: Instruction[] }[]; summary: { time: number } }
+type Trip = {
+  legs: { shape: string; maneuvers: Instruction[] }[]
+  summary: { time: number; has_toll?: boolean }
+}
 
 const brokenRoute = 'Routing returned an incomplete path. Please choose another route.'
 
@@ -164,6 +169,7 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
       side,
       lanes,
       exit: item.sign?.exit_number_elements?.[0]?.text,
+      toll: item.toll || undefined,
     })
     // Lane counts at a junction describe the approach only.
     if (lanes && at > lastAt)
@@ -180,7 +186,8 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
   })
   const seconds = trip.summary.time
   const times = routeTimes(leg.maneuvers, distances, seconds)
-  return {
+  const hasToll = Boolean(trip.summary.has_toll || leg.maneuvers.some((m) => m.toll))
+  const route: Route = {
     origin,
     startRoad,
     destination,
@@ -191,5 +198,24 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
     seconds,
     maneuvers: steps,
     segments,
+    hasToll,
   }
+  route.toll = estimateTolls(route)
+  route.via = routeVia(route)
+  return route
+}
+
+export function parseTrips(data: unknown, origin: Place, destination: Place): Route[] {
+  const routes: Route[] = [parseTrip(data, origin, destination)]
+  const alternates = (data as { alternates?: unknown[] })?.alternates
+  if (Array.isArray(alternates)) {
+    for (const alt of alternates) {
+      try {
+        routes.push(parseTrip(alt, origin, destination))
+      } catch {
+        /* ignore malformed alternate */
+      }
+    }
+  }
+  return routes
 }

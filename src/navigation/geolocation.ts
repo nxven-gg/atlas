@@ -1,4 +1,5 @@
 import type { Point } from '../types'
+import { inMalaysia } from './malaysia'
 
 export type Fix = Point & {
   accuracy: number
@@ -7,7 +8,8 @@ export type Fix = Point & {
   timestamp: number
 }
 
-export type GpsState = 'idle' | 'requesting' | 'tracking' | 'denied' | 'unavailable' | 'inaccurate'
+export type GpsState =
+  'idle' | 'requesting' | 'tracking' | 'denied' | 'unavailable' | 'inaccurate' | 'outside'
 
 function browserFix({ coords, timestamp }: GeolocationPosition): Fix {
   const heading = coords.heading
@@ -35,7 +37,12 @@ function geolocation() {
 export function locate(highAccuracy = true): Promise<Fix> {
   return new Promise((resolve, reject) => {
     geolocation().getCurrentPosition(
-      (position) => resolve(browserFix(position)),
+      (position) => {
+        const fix = browserFix(position)
+        if (inMalaysia(fix)) resolve(fix)
+        else
+          reject(new Error('Your position is outside Malaysia. Choose a Malaysian starting point instead.'))
+      },
       (error) => reject(new Error(locationError(error))),
       { enableHighAccuracy: highAccuracy, maximumAge: 5000, timeout: 15000 },
     )
@@ -51,7 +58,7 @@ export function watchLocation(
   const id = service.watchPosition(
     (position) => success(browserFix(position)),
     (error) => failure(error.code === 1 ? 'denied' : 'unavailable', locationError(error)),
-    { enableHighAccuracy: highAccuracy, maximumAge: 1000, timeout: 15000 },
+    { enableHighAccuracy: highAccuracy, maximumAge: 0, timeout: 15000 },
   )
   return () => service.clearWatch(id)
 }

@@ -63,7 +63,7 @@ def check_drive(page, url):
     button("Edit route").click()
     expect(page.get_by_label("From", exact=True)).to_have_value("3.14994, 101.713133")
     button("Close").click()
-    page.context.set_geolocation(dict(latitude=1.30,longitude=103.8,accuracy=7))
+    page.context.set_geolocation(dict(latitude=4.60,longitude=101.08,accuracy=7))
     page.context.grant_permissions(["geolocation"])
     button("Start GPS").click()
     expect(button("Start from my location")).to_be_visible()

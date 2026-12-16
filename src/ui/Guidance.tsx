@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import {
   ArrowUp,
   ArrowUpLeft,
@@ -7,13 +6,13 @@ import {
   CornerUpRight,
   CornerLeftUp,
   Flag,
-  Signpost,
+  Coins,
   ArrowUpFromDot,
   MapPin,
   ChevronRight,
 } from 'lucide-react'
-import type { Maneuver, Point, Route } from '../types'
-import { sampleRoute, bearing } from '../navigation'
+import type { Maneuver } from '../types'
+import { formatRM } from '../navigation'
 import { formatDistance, type Settings } from '../storage'
 import type { useNavigation } from '../navigation'
 
@@ -91,132 +90,84 @@ export function Instruction({
   unit: Settings['distanceUnit']
   details: () => void
 }) {
-  const { next } = nav
+  const { next, afterNext } = nav
   const [number, suffix] = formatDistance(nav.nextDistance, unit).split(' ')
   const before =
     next.road && next.instruction.includes(next.road) ? next.instruction.split(next.road)[0].trim() : ''
   const short = before && before.length < 45 && next.road && next.instruction.endsWith(next.road)
+  const imminent =
+    nav.mode !== 'arrived' &&
+    next.event !== 'straight' &&
+    next.event !== 'arrived' &&
+    nav.nextDistance <= 135
   return (
-    <button className="instruction glass" onClick={details} aria-label={'Route details. ' + next.instruction}>
-      <div className="instruction-main">
-        <Turn step={next} />
-        <div className="numbers">
-          {nav.mode === 'arrived' ? (
-            'Arrived'
-          ) : (
+    <>
+      <button
+        className={'instruction glass' + (imminent ? ' imminent' : '')}
+        onClick={details}
+        aria-label={'Route details. ' + next.instruction}
+      >
+        <div className="instruction-main">
+          <Turn step={next} />
+          <div className="numbers">
+            {nav.mode === 'arrived' ? (
+              'Arrived'
+            ) : (
+              <>
+                {number} <span>{suffix}</span>
+              </>
+            )}
+          </div>
+          <ChevronRight className="hint" size={19} />
+        </div>
+        <div className="instruction-text">
+          {short ? (
             <>
-              {number} <span>{suffix}</span>
+              {before} <strong>{next.road}</strong>
             </>
+          ) : (
+            next.instruction
           )}
         </div>
-        <ChevronRight className="hint" size={19} />
-      </div>
-      <div className="instruction-text">
-        {short ? (
-          <>
-            {before} <strong>{next.road}</strong>
-          </>
+        {next.lanes?.length ? (
+          <div className="lanes" aria-label={next.lanes.length + ' lanes'}>
+            {next.lanes.map((lane, i) => (
+              <div
+                key={i}
+                aria-label={
+                  'Lane ' +
+                  (i + 1) +
+                  (lane.recommended ? ' recommended' : lane.valid ? ' valid' : '') +
+                  ' ' +
+                  lane.directions.join(' or ')
+                }
+                className={'lane ' + (lane.recommended ? 'recommended' : lane.valid ? 'valid' : '')}
+              >
+                {lane.directions.length
+                  ? lane.directions.map((d) => <SymbolArrow key={d} direction={d} />)
+                  : '–'}
+              </div>
+            ))}
+          </div>
         ) : (
-          next.instruction
+          <div className="no-lanes">
+            {nav.laneCount
+              ? nav.laneCount + (nav.laneCount === 1 ? ' lane' : ' lanes') + ' · No turn lane data'
+              : 'Lane information unavailable'}
+          </div>
         )}
-      </div>
-      {next.lanes?.length ? (
-        <div className="lanes" aria-label={next.lanes.length + ' lanes'}>
-          {next.lanes.map((lane, i) => (
-            <div
-              key={i}
-              aria-label={
-                'Lane ' +
-                (i + 1) +
-                (lane.recommended ? ' recommended' : lane.valid ? ' valid' : '') +
-                ' ' +
-                lane.directions.join(' or ')
-              }
-              className={'lane ' + (lane.recommended ? 'recommended' : lane.valid ? 'valid' : '')}
-            >
-              {lane.directions.length
-                ? lane.directions.map((d) => <SymbolArrow key={d} direction={d} />)
-                : '–'}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="no-lanes">
-          {nav.laneCount
-            ? nav.laneCount + (nav.laneCount === 1 ? ' lane' : ' lanes') + ' · No turn lane data'
-            : 'Lane information unavailable'}
-        </div>
+      </button>
+      {afterNext && (
+        <button className="then-step glass" onClick={details}>
+          <span className="then-label">Then</span>
+          <Turn step={afterNext} />
+          <span className="then-road">{afterNext.road || afterNext.instruction}</span>
+        </button>
       )}
-    </button>
+    </>
   )
 }
 
-const JunctionDiagram = memo(function JunctionDiagram({ route, step }: { route: Route; step: Maneuver }) {
-  const at = step.at
-  const center = sampleRoute(route, at)
-  const theta = (bearing(sampleRoute(route, Math.max(0, at - 40)), center) * Math.PI) / 180
-  function project(p: Point) {
-    const east = (p.lon - center.lon) * 111195 * Math.cos((center.lat * Math.PI) / 180)
-    const north = (p.lat - center.lat) * 111195
-    const x = east * Math.cos(theta) - north * Math.sin(theta)
-    const y = east * Math.sin(theta) + north * Math.cos(theta)
-    return [124 + 1.65 * x, 58 - 0.79 * y]
-  }
-  const roadLine = (points: number[][]) => points.map((pair) => pair.join(',')).join(' ')
-  const trace: number[][] = []
-  for (let d = -95; d < 112; d += 4) trace.push(project(sampleRoute(route, at + d)))
-  const branches = (route.roads || []).map((r) => r.points.map(project))
-  const line = roadLine(trace)
-  const end = trace[35],
-    from = trace[32]
-  const angle = (Math.atan2(end[1] - from[1], end[0] - from[0]) * 180) / Math.PI
-  return (
-    <svg viewBox="0 0 240 112" className="diagram" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
-          <circle cx="5" cy="5" r="1" fill="#435269" opacity=".55" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill="url(#dots)" />
-      <g strokeLinejoin="round" strokeLinecap="round" fill="none">
-        {branches.map((path, i) => (
-          <g key={i}>
-            <polyline points={roadLine(path)} stroke="#73829a" strokeWidth={19} />
-            <polyline points={roadLine(path)} stroke="#394657" strokeWidth={16} />
-            <polyline points={roadLine(path)} stroke="#97a4b5" strokeWidth={1} strokeDasharray="5 6" />
-          </g>
-        ))}
-        <polyline points={line} stroke="#93a3b9" strokeWidth={31} />
-        <polyline points={line} stroke="#3c4d65" strokeWidth={28} />
-        <polyline points={line} stroke="#229aff" strokeWidth={15} />
-        <polyline points={line} stroke="#0973fe" strokeWidth={11} />
-      </g>
-      {step.event === 'arrived' ? (
-        <circle cx="124" cy="58" r="7" fill="#ff7c62" stroke="white" strokeWidth="2" />
-      ) : (
-        <path
-          d="M11 0 -3 -9 -3 -4 -15 -4 -15 4 -3 4 -3 9Z"
-          transform={'translate(' + end.join(' ') + ') rotate(' + angle + ')'}
-          fill="white"
-        />
-      )}
-    </svg>
-  )
-})
-
-export function Junction({ route, step, details }: { route: Route; step: Maneuver; details: () => void }) {
-  return (
-    <button className="junction glass" aria-label="View upcoming maneuver" onClick={details}>
-      <div className="junction-label">
-        <Signpost size={16} />
-        <span>
-          {step.exit ? 'Exit ' + step.exit : step.event === 'arrived' ? 'Destination' : 'Junction view'}
-        </span>
-      </div>
-      <JunctionDiagram route={route} step={step} />
-    </button>
-  )
-}
 export function Speed({
   speed,
   unit,
@@ -259,6 +210,7 @@ export function Speed({
 }
 
 export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'] }) {
+  const toll = nav.route.toll
   return (
     <>
       <div className="row">
@@ -275,9 +227,19 @@ export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'
           <small>Destination</small>
         </span>
       </div>
-      <p className="muted">
-        Route from Valhalla. Road width, elevation and surroundings are approximate. Follow posted signs.
-      </p>
+      {toll && (
+        <div className="row">
+          <Coins />
+          <span>
+            {toll.hasToll
+              ? `Estimated toll: ${toll.exact ? '' : '~'}${formatRM(toll.estimatedRM)} (Class 1)`
+              : 'No tolls on this route'}
+            {toll.hasToll && (toll.plazas.length > 0 || toll.highways.length > 0) && (
+              <small>{toll.plazas.length ? toll.plazas.join(' · ') : toll.highways.join(', ')}</small>
+            )}
+          </span>
+        </div>
+      )}
       {nav.route.maneuvers.map((step, i) => (
         <div key={i} className={'step ' + (step.at < nav.progress ? 'past' : '')}>
           <Turn step={step} />

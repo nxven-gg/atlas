@@ -1,6 +1,7 @@
 import type { Maneuver, Route, RoutePreferences, VoiceEvent } from '../types'
 import { bearing, distance, matchPosition, remainingSeconds, sampleRoute, validPoint } from './geo'
 import { watchLocation, type Fix, type GpsState } from './geolocation'
+import { inMalaysia } from './malaysia'
 import { calculateRoute } from './providers'
 
 export type NavigationOptions = {
@@ -44,6 +45,14 @@ export function guidance(state: State) {
   const { route, progress, mode, fix } = state
   const nextIndex = route.maneuvers.findIndex((step) => step.at >= progress)
   const next = route.maneuvers[nextIndex] ?? route.maneuvers[route.maneuvers.length - 1]
+  const candidateAfter = nextIndex >= 0 ? route.maneuvers[nextIndex + 1] : undefined
+  const afterNext =
+    candidateAfter &&
+    candidateAfter.event !== 'arrived' &&
+    candidateAfter.at - next.at <= 350 &&
+    next.at - progress <= 450
+      ? candidateAfter
+      : undefined
   const section = route.segments?.find((part) => part.start <= progress && part.end > progress)
   const onRoute =
     mode === 'preview' || (state.gps === 'tracking' && !state.offRoute && !state.waitingForStart)
@@ -63,8 +72,10 @@ export function guidance(state: State) {
     ...state,
     position,
     speed,
+    fixTimestamp: liveFix?.timestamp ?? null,
     remaining,
     next,
+    afterNext,
     currentRoad: onRoute ? currentRoad : undefined,
     laneCount: onRoute ? section?.lanes : undefined,
     speedLimit: onRoute ? section?.speedLimit : undefined,
@@ -151,7 +162,7 @@ export class Navigator {
       if (gps === 'denied') {
         this.dispose()
         this.update({ ...preview(this.state.route), gps, error })
-      } else {
+      } else if (this.state.gps !== 'outside') {
         this.update({ gps, error, rerouting: false, fix: null })
       }
     }
@@ -185,12 +196,28 @@ export class Navigator {
   private positionChanged(fix: Fix) {
     if (!this.state) return
     if (!validPoint(fix) || !Number.isFinite(fix.accuracy) || fix.accuracy < 0 || fix.accuracy > 60) {
+      if (this.state.gps === 'outside') return
       this.cancelRouteRequest()
       this.update({
         gps: 'inaccurate',
         fix: null,
         error: 'Weak GPS accuracy. Waiting for a better position.',
         rerouting: false,
+      })
+      return
+    }
+    // Keep the selected trip and progress while away. Resume on a reliable
+    // Malaysian fix without ever sending a foreign position for rerouting.
+    if (!inMalaysia(fix)) {
+      this.cancelRouteRequest()
+      this.misses = 0
+      this.update({
+        gps: 'outside',
+        fix: null,
+        waitingForStart: false,
+        rerouting: false,
+        offRoute: false,
+        error: 'GPS guidance paused. Your position is outside Malaysia.',
       })
       return
     }
@@ -218,12 +245,19 @@ export class Navigator {
     const reversing =
       !this.firstFix &&
       heading !== undefined &&
-      progress - match.progress > Math.max(25, fix.accuracy * 2) &&
+      progress - match.progress > Math.max(20, fix.accuracy * 1.8) &&
       goingBackwards(route, match.progress, heading)
-    if (reversing || match.offset > Math.max(30, fix.accuracy * 1.35)) {
+    const diverging =
+      !this.firstFix &&
+      heading !== undefined &&
+      (fix.speed ?? 0) > 4 &&
+      match.offset > 20 &&
+      match.alignment < 0.35
+    const offThreshold = Math.max(26, fix.accuracy * 1.25)
+    if (reversing || diverging || match.offset > offThreshold) {
       this.misses++
-      const due = this.attempts < 3 && performance.now() - this.lastRecalculation >= 30_000
-      const shouldRoute = !rerouting && due && (this.misses >= 3 || match.offset > 150)
+      const due = this.attempts < 10 && performance.now() - this.lastRecalculation >= 5_000
+      const shouldRoute = !rerouting && due && (this.misses >= 2 || match.offset > 85)
       this.update({
         ...tracking,
         offRoute: true,
@@ -258,11 +292,14 @@ export class Navigator {
     this.update({ rerouting: true, error: null })
     this.options.onCue('recalculating', 'Recalculating route.')
     try {
+      const movingHeading =
+        fix.accuracy <= 25 && (fix.speed ?? 0) > 2.5 && fix.heading != null ? fix.heading : undefined
       const route = await calculateRoute(
         { lat: fix.lat, lon: fix.lon, name: 'Current location', device: true },
         this.state.route.destination,
         this.options.preferences,
         request.signal,
+        movingHeading,
       )
       if (request.signal.aborted) return
       this.request = undefined
@@ -274,13 +311,13 @@ export class Navigator {
         progress: 0,
         offRoute: false,
         rerouting: false,
-        error: 'Move closer to the new route.',
+        error: null,
       })
       this.positionChanged(this.state.fix ?? fix)
     } catch (error) {
       if (request.signal.aborted) return
       this.request = undefined
-      const detail = this.attempts >= 3 ? ' Automatic retries paused. Restart navigation to retry.' : ''
+      const detail = this.attempts >= 10 ? ' Automatic retries paused. Restart navigation to retry.' : ''
       this.update({ rerouting: false, error: (error as Error).message + detail })
     }
   }
@@ -310,10 +347,10 @@ export class Navigator {
     }
     if (this.cues.has(key)) return
     const speed = Math.min(40, this.state?.fix?.speed ?? 0)
-    if (meters <= Math.max(65, speed * 5)) {
+    if (meters <= Math.max(85, speed * 6.5)) {
       this.cues.add(key)
       this.options.onCue(step.event, step.instruction)
-    } else if (meters <= Math.max(260, speed * 18) && !this.cues.has(key + '-ahead')) {
+    } else if (meters <= Math.max(300, speed * 20) && !this.cues.has(key + '-ahead')) {
       this.cues.add(key + '-ahead')
       this.options.onCue('junction', 'Ahead. ' + step.instruction)
     }

@@ -1,5 +1,10 @@
 export type Point = { lat: number; lon: number }
-export type Place = Point & { name: string; detail?: string; device?: boolean }
+export type Place = Point & {
+  name: string
+  detail?: string
+  device?: boolean
+  source?: 'Overture' | 'Pin' | 'Google' | 'OSM'
+}
 export type VoiceEvent =
   | 'left'
   | 'right'
@@ -16,7 +21,7 @@ export type VoiceEvent =
   | 'arrived'
 export type Theme = 'realistic' | 'voxel' | 'cyberpunk' | 'cinematic' | 'low-poly'
 export type Camera = { pitch: number; distance: number; rotation: number; overhead: boolean }
-export type Vehicle = { color: string; model: 'sport' | 'suv' }
+export type Vehicle = { color: string; model: 'sport' | 'sedan' | 'suv' | 'supercar' }
 export type Lane = { directions: string[]; valid: boolean; recommended: boolean }
 export type Maneuver = {
   at: number
@@ -28,6 +33,7 @@ export type Maneuver = {
   lanes?: Lane[]
   exit?: string
   side?: 'left' | 'right'
+  toll?: boolean
 }
 export type Road = {
   points: Point[]
@@ -47,7 +53,15 @@ export type RoadSegment = {
   width?: number
   bridge?: boolean
   tunnel?: boolean
+  toll?: boolean
   layer?: number
+}
+export type RouteToll = {
+  hasToll: boolean
+  estimatedRM: number
+  exact: boolean
+  plazas: string[]
+  highways: string[]
 }
 export type Route = {
   points: Point[]
@@ -57,10 +71,16 @@ export type Route = {
   seconds: number
   maneuvers: Maneuver[]
   origin: Place
+  countries?: string[]
+  crossesBorder?: boolean
   startRoad?: string
   destination: Place
   roads?: Road[]
   segments?: RoadSegment[]
   buildings?: Building[]
+  hasToll?: boolean
+  toll?: RouteToll
+  label?: string
+  via?: string
 }
 export type RoutePreferences = { avoidTolls: boolean; avoidHighways: boolean }

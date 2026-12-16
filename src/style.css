@@ -359,7 +359,7 @@ a,
 .speed {
   position: absolute;
   left: var(--inset);
-  bottom: calc(var(--bottom) + var(--side) * 0.65 + 16px);
+  bottom: var(--bottom);
   width: 96px;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -786,6 +786,10 @@ a,
   height: 26px;
   margin: 6px 0 0;
 }
+.segments.vehicle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
 .swatches {
   display: flex;
   gap: 7px;
@@ -793,7 +797,7 @@ a,
   margin: 20px 5px;
 }
 .swatches button {
-  width: 12%;
+  width: 11%;
   aspect-ratio: 1;
   border-radius: 50%;
   border: 1px solid #ffffff30;

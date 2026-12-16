@@ -5,12 +5,15 @@ import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
 import { distance } from '../navigation'
 import { enrich } from './context'
+import { malaysiaCamera, showCoverage } from './places'
 
 interface Props {
   night?: boolean
   hidden?: boolean
   overview?: boolean
   route: Route
+  routes?: Route[]
+  onSelectRoute?: (route: Route) => void
   position: Point
   heading: number
   full: boolean
@@ -27,22 +30,32 @@ function overviewPadding(width: number, height: number) {
     left: side,
     right: side,
     top: Math.min(108, height * 0.21),
-    bottom: Math.min(width >= 850 ? 256 : 304, height * 0.49),
+    bottom: Math.min(width >= 850 ? 290 : 340, height * 0.54),
   }
 }
 
 function fitTrip(map: MapLibre, bounds: LngLatBounds, duration = 0) {
   const host = map.getContainer()
-  map.fitBounds(bounds, {
+  const options = {
     padding: overviewPadding(host.clientWidth, host.clientHeight),
     maxZoom: 19,
     bearing: 0,
     duration,
-  })
+  }
+  map.setTransformConstrain(malaysiaCamera(map.cameraForBounds(bounds, options)))
+  map.fitBounds(bounds, options)
 }
 
 // Show the actual trip even while the base style loads, or if WebGL is unavailable.
-function RouteOutline({ route, bounds }: { route: Route; bounds: LngLatBounds }) {
+function RouteOutline({
+  route,
+  routes,
+  bounds,
+}: {
+  route: Route
+  routes?: Route[]
+  bounds: LngLatBounds
+}) {
   const [size, resize] = useState([innerWidth, innerHeight])
   const element = useRef<SVGSVGElement>(null)
   useLayoutEffect(() => {
@@ -53,7 +66,7 @@ function RouteOutline({ route, bounds }: { route: Route; bounds: LngLatBounds })
     return () => observer.disconnect()
   }, [])
   const [width, height] = size
-  const path = useMemo(() => {
+  const { path, alts } = useMemo(() => {
     const { left, right, top, bottom } = overviewPadding(width, height)
     const nw = MercatorCoordinate.fromLngLat(bounds.getNorthWest())
     const se = MercatorCoordinate.fromLngLat(bounds.getSouthEast())
@@ -64,11 +77,16 @@ function RouteOutline({ route, bounds }: { route: Route; bounds: LngLatBounds })
     )
     const x = (width + left - right - (nw.x + se.x) * scale) / 2
     const y = (height + top - bottom - (nw.y + se.y) * scale) / 2
-    return route.points.map((point) => {
-      const p = MercatorCoordinate.fromLngLat(coords(point))
-      return (x + p.x * scale).toFixed(1) + ',' + (y + p.y * scale).toFixed(1)
-    })
-  }, [bounds, route, width, height])
+    const project = (r: Route) =>
+      r.points.map((point) => {
+        const p = MercatorCoordinate.fromLngLat(coords(point))
+        return (x + p.x * scale).toFixed(1) + ',' + (y + p.y * scale).toFixed(1)
+      })
+    return {
+      path: project(route),
+      alts: (routes ?? []).filter((r) => r !== route).map((r) => project(r).join(' ')),
+    }
+  }, [bounds, route, routes, width, height])
   const points = path.join(' ')
   return (
     <svg
@@ -78,6 +96,9 @@ function RouteOutline({ route, bounds }: { route: Route; bounds: LngLatBounds })
       aria-label={route.origin.name + ' to ' + route.destination.name}
     >
       <g fill="none" strokeLinejoin="round">
+        {alts.map((pts, i) => (
+          <polyline key={i} points={pts} stroke="#6c829e" strokeWidth="6" strokeOpacity="0.65" />
+        ))}
         <polyline points={points} stroke="#0756ce" strokeWidth="9" />
         <polyline points={points} stroke="#25c6ff" strokeWidth="5" />
       </g>
@@ -123,17 +144,45 @@ function Sketch({ position, route, heading, north }: Props) {
   )
 }
 
+function routeGeoJson(route: Route) {
+  return {
+    type: 'Feature' as const,
+    properties: {},
+    geometry: { type: 'LineString' as const, coordinates: route.points.map(coords) },
+  }
+}
+
+function altsGeoJson(route: Route, routes?: Route[], overview?: boolean) {
+  const list = overview ? (routes ?? []) : []
+  return {
+    type: 'FeatureCollection' as const,
+    features: list
+      .map((r, index) => ({ r, index }))
+      .filter(({ r }) => r !== route)
+      .map(({ r, index }) => ({
+        type: 'Feature' as const,
+        properties: { index },
+        geometry: { type: 'LineString' as const, coordinates: r.points.map(coords) },
+      })),
+  }
+}
+
 export default function MapView(props: Props) {
-  const { route, position, heading, overview = false, north, online, night = false } = props
+  const { route, routes, position, heading, overview = false, north, online, night = false } = props
   const full = props.full || overview
   const hidden = !!props.hidden && !overview
   const bounds = useMemo(() => {
     const box = new LngLatBounds()
-    for (const p of route.points) box.extend(coords(p))
+    const list = overview && routes?.length ? routes : [route]
+    for (const item of list) {
+      for (const p of item.points) box.extend(coords(p))
+    }
     return box
-  }, [route])
+  }, [route, routes, overview])
   const latest = useRef(props)
   latest.current = props
+  const latestBounds = useRef(bounds)
+  latestBounds.current = bounds
   const div = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
   const current = useRef<MapLibre | null>(null)
@@ -152,6 +201,9 @@ export default function MapView(props: Props) {
         center: coords(latest.current.position),
         zoom,
         ...baseMap(night, false),
+        transformConstrain: malaysiaCamera(),
+        minZoom: 3,
+        maxZoom: 20,
         attributionControl: false,
         interactive: true,
         dragRotate: false,
@@ -165,7 +217,7 @@ export default function MapView(props: Props) {
     }
     current.current = view
     view.touchZoomRotate.disableRotation()
-    if (latest.current.overview) fitTrip(view, bounds)
+    if (latest.current.overview) fitTrip(view, latestBounds.current)
     const timer = setTimeout(() => {
       if (!disposed && !view.getSource('atlas')) fail(true)
     }, 15000)
@@ -178,20 +230,54 @@ export default function MapView(props: Props) {
     view.on('webglcontextrestored', () => fail(false))
     const observer = new ResizeObserver(() => {
       view.resize()
-      if (latest.current.overview) fitTrip(view, bounds)
+      if (latest.current.overview) fitTrip(view, latestBounds.current)
     })
     observer.observe(div.current!)
     view.once('load', () => {
       if (disposed) return
       clearTimeout(timer)
       fail(false)
+      showCoverage(view, night)
+      view.addSource('atlas-alts', {
+        type: 'geojson',
+        data: altsGeoJson(latest.current.route, latest.current.routes, latest.current.overview),
+      })
+      view.addLayer({
+        id: 'alts-halo',
+        type: 'line',
+        source: 'atlas-alts',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': night ? '#081326' : '#ffffff', 'line-width': 11, 'line-opacity': 0.75 },
+      })
+      view.addLayer({
+        id: 'alts-line',
+        type: 'line',
+        source: 'atlas-alts',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': night ? '#5f7696' : '#7b93b3', 'line-width': 6, 'line-opacity': 0.88 },
+      })
+      view.addLayer({
+        id: 'alts-hit',
+        type: 'line',
+        source: 'atlas-alts',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#000000', 'line-width': 24, 'line-opacity': 0 },
+      })
+      const selectAlt = (e: { features?: { properties?: { index?: number } }[] }) => {
+        const idx = Number(e.features?.[0]?.properties?.index)
+        const picked = latest.current.routes?.[idx]
+        if (picked) latest.current.onSelectRoute?.(picked)
+      }
+      view.on('click', 'alts-hit', selectAlt)
+      view.on('mouseenter', 'alts-hit', () => {
+        view.getCanvas().style.cursor = 'pointer'
+      })
+      view.on('mouseleave', 'alts-hit', () => {
+        view.getCanvas().style.cursor = ''
+      })
       view.addSource('atlas', {
         type: 'geojson',
-        data: {
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'LineString', coordinates: route.points.map(coords) },
-        },
+        data: routeGeoJson(latest.current.route),
       })
       view.addLayer({
         id: 'atlas-halo',
@@ -218,14 +304,20 @@ export default function MapView(props: Props) {
       setFollow(true)
     })
     let last: Point | undefined
+    let lastRoute: Route | undefined
     const refreshContext = () => {
       if (disposed || latest.current.overview || view.getZoom() < 14 || !view.isStyleLoaded()) return
+      const currentRoute = latest.current.route
+      if (currentRoute !== lastRoute) {
+        lastRoute = currentRoute
+        last = undefined
+      }
       const here = latest.current.position
       const center = view.getCenter()
       if ((last && distance(last, here) < 140) || distance(here, { lon: center.lng, lat: center.lat }) > 200)
         return
-      const next = enrich(route, view, here)
-      if (next !== route) {
+      const next = enrich(currentRoute, view, here)
+      if (next !== currentRoute) {
         last = here
         latest.current.onContext(next)
       }
@@ -241,7 +333,14 @@ export default function MapView(props: Props) {
       arrow.current = null
       view.remove()
     }
-  }, [route, bounds, online, night])
+  }, [online, night])
+  useEffect(() => {
+    if (!map || map !== current.current) return
+    const activeSrc = map.getSource('atlas') as { setData?: (data: unknown) => void } | undefined
+    const altSrc = map.getSource('atlas-alts') as { setData?: (data: unknown) => void } | undefined
+    activeSrc?.setData?.(routeGeoJson(route))
+    altSrc?.setData?.(altsGeoJson(route, routes, overview))
+  }, [map, route, routes, overview])
   useLayoutEffect(() => {
     if (!map || map !== current.current) return
     map.stop()
@@ -294,7 +393,7 @@ export default function MapView(props: Props) {
     if (!map) return
     if (overview) return fitTrip(map, bounds, 300)
     setFollow(false)
-    map.fitBounds(bounds, {
+    const options = {
       padding: {
         left: 55,
         right: 55,
@@ -303,7 +402,9 @@ export default function MapView(props: Props) {
       },
       maxZoom: 17,
       duration: 350,
-    })
+    }
+    map.setTransformConstrain(malaysiaCamera(map.cameraForBounds(bounds, options)))
+    map.fitBounds(bounds, options)
   }
   const fallback = failed || !online
   return (
@@ -317,7 +418,7 @@ export default function MapView(props: Props) {
       aria-hidden={hidden}
     >
       <div className="cartography" ref={div} />
-      {overview && (fallback || !map) && <RouteOutline route={route} bounds={bounds} />}
+      {overview && (fallback || !map) && <RouteOutline route={route} routes={routes} bounds={bounds} />}
       {!overview && fallback && <Sketch {...props} />}
       {fallback && <span className="map-failed">Route only</span>}
       {!full && (

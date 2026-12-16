@@ -244,3 +244,177 @@
     min-height: 36px;
   }
 }
+.place-scope {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin: 0 0 11px;
+  color: var(--sub);
+}
+.place-scope span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 700;
+  background: var(--well);
+  padding: 6px 9px;
+  border-radius: 16px;
+}
+
+.sheet .pin-search {
+  font-size: 14px;
+  min-height: 44px;
+  gap: 8px;
+  padding: 6px 2px;
+}
+
+/* Route options & Malaysian toll fee pills */
+.route-options {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 1px 4px;
+  scrollbar-width: none;
+}
+.route-options::-webkit-scrollbar {
+  display: none;
+}
+.route-card {
+  flex: 1 0 148px;
+  max-width: 215px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--well);
+  border: 2px solid transparent;
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.route-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--well));
+}
+.route-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.route-card-top strong {
+  font: 800 17px/1.1 Manrope;
+  color: var(--ink);
+  letter-spacing: -0.03em;
+}
+.route-tag {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  padding: 2px 6px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.route-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--sub);
+  width: 100%;
+  min-width: 0;
+}
+.route-via {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.route-card-toll {
+  margin-top: 2px;
+}
+.toll-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.toll-pill.has-toll {
+  color: #9e5600;
+  background: #ffefc7;
+}
+.night .toll-pill.has-toll {
+  color: #ffd67a;
+  background: #ffb42228;
+}
+.toll-pill.free {
+  color: #0e7a4b;
+  background: #dcfce7;
+}
+.night .toll-pill.free {
+  color: #6ee7b7;
+  background: #10b98126;
+}
+.toll-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.3;
+}
+.toll-detail svg {
+  color: #e29612;
+  flex-shrink: 0;
+}
+
+/* Google Maps link & Places helper chips */
+.planner-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.chip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.source-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  color: #1661df;
+  background: #e0edff;
+  vertical-align: middle;
+}
+.night .source-tag {
+  color: #8cc9ff;
+  background: #1b437a;
+}
+.api-key-box {
+  margin-top: 4px;
+}
