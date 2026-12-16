@@ -226,8 +226,8 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   root.add(enclosure)
   const pad = theme.voxel ? 0.03 : 0
   const span = theme.daylight ? 360 : 555
-  const start = Math.max(route.demo ? -140 : -14, anchor - Math.min(395, span))
-  const end = Math.min(route.meters + (route.demo ? 110 : 3), anchor + span)
+  const start = Math.max(-14, anchor - Math.min(395, span))
+  const end = Math.min(route.meters + 3, anchor + span)
   const roadTone = new T.Color(theme.asphalt).multiplyScalar(
     theme.night ? 0.89 : theme.daylight ? 1.18 : 1.57,
   )
@@ -371,7 +371,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
           }
           continue
         }
-        if (a.bridge || (main && route.demo)) {
+        if (a.bridge) {
           if (
             main &&
             branches.some(
@@ -435,7 +435,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   function addLights() {
     for (let d = Math.ceil((start - 17) / 32) * 32 + 17; d <= end; d += 32) {
       const p = path.at(d)
-      if (!route.demo && route.maneuvers.some((step) => Math.abs(d - step.at) < 14)) continue
+      if (route.maneuvers.some((step) => Math.abs(d - step.at) < 14)) continue
       if (
         p.tunnel ||
         branches.some(
@@ -445,7 +445,6 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         continue
       for (const side of [-1, 1]) {
         const x = side * (p.half + 0.24)
-        if (route.demo && d === 49 && side === -1) continue
         const pole = theme.neon ? '#42547b' : '#596679'
         posts.add(pole, ...offset(p, x, 4.72), 0.124 + pad, 9.58, 0.124 + pad, -p.angle)
         posts.add(pole, ...offset(p, x, 0.61), 0.28, 1.65, 0.28, -p.angle)

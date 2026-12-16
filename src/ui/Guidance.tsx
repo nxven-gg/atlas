@@ -17,7 +17,7 @@ import { sampleRoute, bearing } from '../navigation'
 import { formatDistance, type Settings } from '../storage'
 import type { useNavigation } from '../navigation'
 
-export type Drive = ReturnType<typeof useNavigation>
+export type Drive = NonNullable<ReturnType<typeof useNavigation>['active']>
 
 function SymbolArrow({ direction }: { direction: string }) {
   const Icon =
@@ -276,9 +276,7 @@ export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'
         </span>
       </div>
       <p className="muted">
-        {nav.route.demo
-          ? 'Fictional demonstration in Kuala Lumpur. Lane and junction examples are illustrative.'
-          : 'Route from Valhalla. Road width, elevation and surroundings are approximate. Follow posted signs.'}
+        Route from Valhalla. Road width, elevation and surroundings are approximate. Follow posted signs.
       </p>
       {nav.route.maneuvers.map((step, i) => (
         <div key={i} className={'step ' + (step.at < nav.progress ? 'past' : '')}>

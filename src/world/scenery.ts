@@ -116,11 +116,8 @@ export function makeScenery(
   theme: Look,
   sections: CrossSection[][],
 ) {
-  const signs = new Instances(),
-    boxes = new Instances(),
-    tops = new Instances(),
-    shrubs = new Instances(),
-    spires = new Instances()
+  const boxes = new Instances(),
+    shrubs = new Instances()
   const facades = new Surface(),
     shadows = new Surface(),
     crowns = new Surface(),
@@ -201,35 +198,6 @@ export function makeScenery(
       roofs.quad(top(a), top(b), top(c), top(c), theme.daylight ? '#fbffff' : tint)
     }
   }
-  function building(x: number, z: number, w: number, h: number, d: number, tone: string, rng: () => number) {
-    const left = x - w * 0.5,
-      right = x + w * 0.5,
-      front = z + d * 0.5,
-      back = z - d * 0.5
-    tower(
-      [
-        { x: left, z: front },
-        { x: right, z: front },
-        { x: right, z: back },
-        { x: left, z: back },
-      ],
-      h,
-      tone,
-    )
-    boxes.add(tone, x, h + 0.25, z, w + 0.28, 0.55, d + 0.28)
-    if (h > 20) {
-      boxes.add(tone, x, h + 1.7, z, w * 0.64, 2.9, d * 0.56)
-      if (rng() > 0.65) {
-        boxes.add(tone, x, h + 5, z, 0.35, 5.8, 0.35)
-        signs.add('#ff496a', x, h + 8, z, 0.47, 0.45, 0.47)
-      }
-      if (rng() > 0.55 || theme.neon) {
-        signs.add(theme.neon ? theme.edge : theme.signal, x, h - 0.5, z, w + 0.33, 0.19, d + 0.33)
-        if (theme.neon || rng() > 0.6)
-          signs.add(theme.neon ? theme.glow : '#a4d7ff', left + 0.4, h * 0.5, front, 0.31, h, 0.32)
-      }
-    }
-  }
   function blocksRoute(points: { x: number; z: number }[]) {
     let left = Infinity,
       right = -Infinity,
@@ -266,71 +234,15 @@ export function makeScenery(
     tower(points, scale, theme.towers[key % theme.towers.length])
   }
   const nearRoad = roadClearance(sections)
-  if (route.demo) {
-    for (let row = -18; row < 78; row++)
-      for (let col = -33; col <= 35; col++) {
-        const rng = random(231 + (row + 18) * 29091 + (col + 33) * 74891)
-        const x = anchor.x + col * 27 + (rng() - 0.5) * 10
-        const z = anchor.z - row * 28 + (rng() - 0.5) * 12
-        const w = 10 + rng() * 11,
-          d = 10 + rng() * 11,
-          h = 7 + Math.pow(rng(), 1.7) * 55
-        const tone = theme.towers[Math.floor(rng() * theme.towers.length)]
-        if (Math.hypot(x, z) > 410 || Math.hypot(x - anchor.x + 7, z - anchor.z + 270) < 32) continue
-        if (nearRoad(x, z, 0.72 * Math.max(w, d) + 9)) continue
-        const inView = Math.abs(x - anchor.x) < 45 && Math.abs(z - anchor.z + 135) < 115
-        const nextToTower = Math.abs(z - anchor.z + 210) < 135 && Math.abs(x - anchor.x) < 105
-        const elevation = inView ? Math.min(10, h) : nextToTower ? Math.min(42, h) : h
-        building(x, z, w, elevation, d, tone, rng)
-      }
-    const cx = anchor.x - 9,
-      cz = anchor.z - 270
-    if (Math.hypot(cx, cz) < 425) {
-      for (const x of [cx - 10, cx + 10]) {
-        for (let tier = 0; tier < 6; tier++) {
-          const height = tier === 0 ? 33 : 4.4,
-            base = tier === 0 ? -2 : 31 + (tier - 1) * 4.4
-          const radius = 6.9 - 0.81 * tier
-          if (theme.voxel) boxes.add('#a5b8d1', x, base + height / 2, cz, radius * 2, height, radius * 2)
-          else spires.add('#517599', x, base + height / 2, cz, radius, height, radius)
-          for (let y = base + 0.5; y < base + height; y += 1.3) {
-            const material = y + 1.3 >= base + height ? '#ffffff' : '#c2ddf9'
-            if (theme.voxel) signs.add(material, x, y, cz, radius * 2 + 0.14, 0.19, radius * 2 + 0.14)
-            else tops.add(material, x, y, cz, radius + 0.12, 0.25, radius + 0.12)
-          }
-          if (!theme.voxel)
-            for (let k = 0; k < 12; k++) {
-              const a = (k * Math.PI) / 6
-              signs.add(
-                '#d4f1ff',
-                x + Math.sin(a) * radius,
-                base + height / 2,
-                cz + Math.cos(a) * radius,
-                0.24,
-                height,
-                0.24,
-              )
-            }
-        }
-        spires.add('#dce7ef', x, 55.2, cz, 1.15, 5.5, 1.15)
-        tops.add('#e8faff', x, 60.3, cz, 0.25, 9, 0.25)
-        signs.add('#ff4674', x, 65, cz, 0.53, 0.64, 0.53)
-      }
-      boxes.add('#97a9bf', cx, 24, cz, 20, 2.1, 3)
-      signs.add('#f4f6ff', cx, 24.7, cz + 1.51, 16, 0.33, 0.15)
-    }
-  }
-  if (!route.demo) {
-    const trees = random(422)
-    for (let i = 0; i < 340; i++) {
-      const x = (((anchor.x % 380) + trees() * 380 + 760) % 380) - 190,
-        z = (((anchor.z % 380) + trees() * 380 + 760) % 380) - 190
-      if (nearRoad(x, z, 9)) continue
-      const size = trees() * 5 + 2
-      const foliage = theme.voxel ? boxes : shrubs
-      foliage.add(theme.leaves[i % 3], x, groundY + size * 0.45, z, size, size * 0.8, size)
-      projectedShadow(x, z, size)
-    }
+  const trees = random(422)
+  for (let i = 0; i < 340; i++) {
+    const x = (((anchor.x % 380) + trees() * 380 + 760) % 380) - 190,
+      z = (((anchor.z % 380) + trees() * 380 + 760) % 380) - 190
+    if (nearRoad(x, z, 9)) continue
+    const size = trees() * 5 + 2
+    const foliage = theme.voxel ? boxes : shrubs
+    foliage.add(theme.leaves[i % 3], x, groundY + size * 0.45, z, size, size * 0.8, size)
+    projectedShadow(x, z, size)
   }
   function verge() {
     for (let i = 1; i < main.length; i++) {
@@ -355,10 +267,7 @@ export function makeScenery(
         const vergeDistance = theme.daylight ? 4 + rand() * 2.6 : 6 + rand() * 7
         const [x, , z] = offset(p, side * (p.half + vergeDistance), 0)
         if (nearRoad(x, z, theme.daylight ? 3 : 4)) continue
-        if (
-          !route.demo &&
-          main.some((q) => Math.abs(p.at - q.at) > 17 && Math.hypot(q.x - p.x, q.z - p.z) < q.half + 6)
-        )
+        if (main.some((q) => Math.abs(p.at - q.at) > 17 && Math.hypot(q.x - p.x, q.z - p.z) < q.half + 6))
           continue
         const h = 1.8 + rand() * 2.25
         const type = Math.floor(rand() * theme.leaves.length)
@@ -470,7 +379,4 @@ export function makeScenery(
     group,
     theme.daylight ? new T.SphereGeometry(1, 10, 7) : new T.IcosahedronGeometry(1, theme.low ? 0 : 1),
   )
-  spires.addTo(group, new T.CylinderGeometry(1, 1, 1, 12))
-  tops.addTo(group, new T.CylinderGeometry(1, 1, 1, 12), false)
-  signs.addTo(group, new T.BoxGeometry(), false)
 }

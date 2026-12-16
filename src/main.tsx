@@ -4,7 +4,7 @@ import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, Volu
 import { DrivingScene } from './world'
 import { guidance } from './voice'
 import { useSettings } from './storage'
-import { demoRoute, useNavigation, type Fix } from './navigation'
+import { useNavigation, type Fix } from './navigation'
 import type { Route } from './types'
 import { Planner, type Plan } from './ui/Planner'
 import { Saved, same } from './ui/Saved'
@@ -13,27 +13,34 @@ import { useKeepScreenOn } from './ui/KeepScreenOn'
 import { Panel, type Screen } from './ui/Panel'
 import { Preferences } from './ui/Preferences'
 import { Instruction, Junction, Speed, Steps } from './ui/Guidance'
-import { Trip } from './ui/Trip'
+import { Overview, Trip } from './ui/Trip'
 import './style.css'
 import './mobile.css'
 import './ui/navigation.css'
+import './ui/directions.css'
 
 const MapView = lazy(() => import('./map/MapView'))
 
 function App() {
   const { settings: s, update, ready, failed } = useSettings()
-  const nav = useNavigation({
+  const { active: nav, preview } = useNavigation({
     preferences: s.preferences,
     highAccuracy: s.highAccuracy,
     onCue: (event, text) => {
       void guidance.play(event, text)
     },
   })
-  const [screens, push] = useState<Screen[]>([])
+  const [screens, push] = useState<Screen[]>(() =>
+    new URLSearchParams(location.search).has('directions') ? ['Plan a drive'] : [],
+  )
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('directions'))
+      history.replaceState(null, '', location.pathname)
+  }, [])
   const [planning, setPlan] = useState<Plan>({})
   const [picking, setPicking] = useState<Plan>()
   const [fix, setFix] = useState<Fix>()
-  const [home, showHome] = useState(true)
+  const home = !nav || !!picking
   const [full, fullMap] = useState(false)
   const [noGL, unavailable] = useState(false)
   const [online, connected] = useState(navigator.onLine)
@@ -45,10 +52,15 @@ function App() {
   }
   const close = () => push([])
   const details = () => open('Route details')
-  const route = nav.route
-  const world = route === context?.source ? context.data : route
-  const preview = nav.mode === 'preview'
-  useKeepScreenOn(nav.mode === 'live')
+  const overview =
+    !!nav &&
+    (nav.mode === 'preview' || nav.waitingForStart || (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
+  const world = nav && (nav.route === context?.source ? context.data : nav.route)
+  const editRoute = () => {
+    if (!nav) return
+    plan({ From: nav.route.origin, To: nav.route.destination })
+  }
+  useKeepScreenOn(nav?.mode === 'live')
   useEffect(() => {
     guidance.configure({ presetId: s.voiceId, volume: s.muted ? 0 : s.volume })
     if (s.muted) guidance.stop()
@@ -69,28 +81,23 @@ function App() {
   }
   function select(next: Route) {
     guidance.stop()
-    nav.preview(next)
-    showHome(false)
+    preview(next)
+    setContext(undefined)
     fullMap(noGL)
-    if (!next.demo) {
-      const d = next.destination
-      update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
-    }
+    const d = next.destination
+    update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
     close()
   }
-  function start(mode: 'simulation' | 'live') {
+  function start() {
     void guidance.unlock()
-    nav.start(mode)
+    nav?.start()
     close()
   }
   function end() {
-    if (nav.fix && nav.fix.accuracy <= 60) setFix(nav.fix)
-    nav.stop()
+    if (nav?.fix && nav.fix.accuracy <= 60) setFix(nav.fix)
+    nav?.stop()
     guidance.stop()
-    if (nav.mode !== 'simulation') {
-      showHome(true)
-      setContext(undefined)
-    }
+    setContext(undefined)
     fullMap(noGL)
     close()
   }
@@ -102,6 +109,7 @@ function App() {
   }
   const status =
     (!home &&
+      !overview &&
       (nav.error ||
         (nav.rerouting
           ? 'Recalculating route…'
@@ -111,26 +119,20 @@ function App() {
               ? 'Waiting for GPS…'
               : noGL
                 ? '3D unavailable. Showing route map.'
-                : !online && !route.demo
+                : !online
                   ? 'Offline · Recalculation unavailable'
                   : ''))) ||
     (failed && 'Local storage unavailable. Changes are temporary.')
   const badge =
-    nav.mode === 'simulation'
-      ? nav.paused
-        ? 'Paused'
-        : 'Simulation'
-      : nav.mode === 'live'
-        ? 'GPS' + (nav.fix ? ' ±' + Math.round(nav.fix.accuracy) + ' m' : '')
-        : nav.mode === 'arrived'
-          ? 'Arrived'
-          : route.demo
-            ? 'Practice'
-            : 'Preview'
+    nav?.mode === 'arrived' ? 'Arrived' : 'GPS' + (nav?.fix ? ' ?' + Math.round(nav.fix.accuracy) + ' m' : '')
   if (!ready) return <div className="loading">ATLAS</div>
   return (
     <main
-      className={'drive ' + (home ? 'home-view ' : full ? 'flat ' : 'driving ') + (s.night ? 'night' : 'day')}
+      className={
+        'drive ' +
+        (home ? 'home-view ' : overview ? 'route-view ' : full ? 'flat ' : 'driving ') +
+        (s.night ? 'night' : 'day')
+      }
     >
       {home ? (
         <Home
@@ -145,7 +147,7 @@ function App() {
         />
       ) : (
         <>
-          {!full && (
+          {!overview && !full && world && (
             <DrivingScene
               route={world}
               progress={nav.progress}
@@ -163,7 +165,8 @@ function App() {
           <div className="shade" />
           <Suspense fallback={null}>
             <MapView
-              route={route}
+              route={nav.route}
+              overview={overview}
               position={nav.position}
               heading={nav.heading}
               online={online}
@@ -173,50 +176,63 @@ function App() {
               hidden={!full && !s.map}
               expand={() => fullMap(true)}
               credits={() => open('Map credits')}
-              onContext={(data) => setContext({ source: route, data })}
+              onContext={(data) => setContext({ source: nav.route, data })}
             />
           </Suspense>
-          <div className="next">
-            <Instruction nav={nav} unit={s.distanceUnit} details={details} />
-            {!route.demo && (
-              <div className="approx">
-                {!full && <span>Approx. road layout</span>}
-                <button onClick={() => open('Map credits')}>Valhalla · FOSSGIS</button>
-                <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">
-                  Fix map
-                </a>
+          {overview ? (
+            <Overview
+              key={nav.route.origin.name + nav.route.destination.name}
+              nav={nav}
+              settings={s}
+              details={details}
+              edit={editRoute}
+              start={start}
+              select={select}
+              cancel={() => preview(nav.route)}
+            />
+          ) : (
+            <>
+              <div className="next">
+                <Instruction nav={nav} unit={s.distanceUnit} details={details} />
+                <div className="approx">
+                  {!full && <span>Approx. road layout</span>}
+                  <button onClick={() => open('Map credits')}>Valhalla · FOSSGIS</button>
+                  <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noreferrer">
+                    Fix map
+                  </a>
+                </div>
               </div>
-            )}
-          </div>
-          <div className="modes glass">
-            <button
-              aria-label={full ? '3D driving view' : '2D map'}
-              title={full ? '3D driving view' : '2D map'}
-              disabled={noGL}
-              onClick={() => fullMap(!full)}
-            >
-              {full ? '3D' : '2D'}
-            </button>
-            {!full && (
-              <>
-                <button aria-label="Camera" title="Camera" onClick={() => open('Camera')}>
-                  <Camera />
+              <div className="modes glass">
+                <button
+                  aria-label={full ? '3D driving view' : '2D map'}
+                  title={full ? '3D driving view' : '2D map'}
+                  disabled={noGL}
+                  onClick={() => fullMap(!full)}
+                >
+                  {full ? '3D' : '2D'}
                 </button>
-                <button aria-label="Vehicle" title="Vehicle" onClick={() => open('Vehicle')}>
-                  <CarFront />
+                {!full && (
+                  <>
+                    <button aria-label="Camera" title="Camera" onClick={() => open('Camera')}>
+                      <Camera />
+                    </button>
+                    <button aria-label="Vehicle" title="Vehicle" onClick={() => open('Vehicle')}>
+                      <CarFront />
+                    </button>
+                  </>
+                )}
+              </div>
+              <Speed speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
+              {!full && world && <Junction route={world} step={nav.next} details={details} />}
+              {!full && nav.currentRoad && (
+                <button className="street" onClick={details}>
+                  {/^\d+$/.test(nav.currentRoad) ? 'Route ' : ''}
+                  {nav.currentRoad}
                 </button>
-              </>
-            )}
-          </div>
-          <Speed speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
-          {!full && <Junction route={world} step={nav.next} details={details} />}
-          {!full && nav.currentRoad && (
-            <button className="street" onClick={details}>
-              {/^\d+$/.test(nav.currentRoad) ? 'Route ' : ''}
-              {nav.currentRoad}
-            </button>
+              )}
+              <Trip nav={nav} unit={s.distanceUnit} stop={end} details={details} />
+            </>
           )}
-          <Trip nav={nav} unit={s.distanceUnit} start={start} stop={end} details={details} />
         </>
       )}
       <header className="hud">
@@ -232,27 +248,15 @@ function App() {
             </svg>
             <span>ATLAS</span>
           </div>
+        ) : overview ? (
+          <button className="back-home glass" aria-label="Back to map" onClick={end}>
+            <ChevronLeft />
+          </button>
         ) : (
           <>
-            {preview && (
-              <button className="back-home glass" aria-label="Back to map" onClick={end}>
-                <ChevronLeft />
-              </button>
-            )}
-            <button
-              className="search glass"
-              aria-label="Plan a drive"
-              onClick={() =>
-                plan({
-                  From:
-                    preview && !route.demo && route.origin.name !== 'Current location'
-                      ? route.origin
-                      : undefined,
-                })
-              }
-            >
+            <button className="search glass" aria-label="Plan a drive" onClick={() => plan()}>
               <Search size={21} />
-              <span>{route.destination.name}</span>
+              <span>{nav.route.destination.name}</span>
             </button>
             <span className={'badge ' + nav.mode}>
               <i />
@@ -292,14 +296,14 @@ function App() {
               key={screen}
               settings={s}
               update={update}
-              fix={nav.mode === 'live' && nav.fix ? nav.fix : fix}
+              fix={nav?.fix ?? fix}
               onFix={setFix}
               initial={screen === 'Plan a drive' ? planning : {}}
               saveAs={screen === 'Set home' ? 'home' : screen === 'Set work' ? 'work' : undefined}
               onRoute={select}
               close={close}
               onPick={
-                home
+                home || overview
                   ? (data) => {
                       setPicking(data)
                       close()
@@ -309,23 +313,18 @@ function App() {
             />
           ) : screen === 'Saved places' ? (
             <Saved settings={s} open={open} update={update} plan={(place) => plan({ To: place })} />
-          ) : screen === 'Route details' ? (
+          ) : screen === 'Route details' && nav ? (
             <>
-              {preview && (
+              {overview && (
                 <div className="route-buttons">
-                  {!route.demo && (
-                    <button className="primary wide" onClick={() => start('live')}>
+                  {nav.mode === 'preview' && (
+                    <button className="primary wide" onClick={start}>
                       Start GPS
                     </button>
                   )}
-                  <button className="row link" onClick={() => start('simulation')}>
-                    Simulate route
+                  <button className="row link" onClick={editRoute}>
+                    Edit route
                   </button>
-                  {!route.demo && (
-                    <button className="row link" onClick={() => plan({ To: route.destination })}>
-                      Change start
-                    </button>
-                  )}
                 </div>
               )}
               <Steps nav={nav} unit={s.distanceUnit} />
@@ -334,14 +333,7 @@ function App() {
               </button>
             </>
           ) : (
-            <Preferences
-              screen={screen}
-              open={open}
-              settings={s}
-              update={update}
-              nav={nav}
-              practice={home ? () => select(demoRoute) : undefined}
-            />
+            <Preferences screen={screen} open={open} settings={s} update={update} nav={nav} />
           )}
         </Panel>
       )}

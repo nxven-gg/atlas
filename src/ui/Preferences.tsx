@@ -7,7 +7,6 @@ import {
   Camera,
   Download,
   Layers,
-  Route,
   Moon,
   RotateCcw,
   Sun,
@@ -23,8 +22,7 @@ interface Props {
   update: (patch: Partial<Settings>) => void
   open: (name: Screen) => void
   screen: Screen
-  nav: Drive
-  practice?: () => void
+  nav: Drive | null
 }
 function Slider({
   label,
@@ -112,7 +110,7 @@ function Install() {
   )
 }
 
-export function Preferences({ settings: s, update, open, screen, nav, practice }: Props) {
+export function Preferences({ settings: s, update, open, screen, nav }: Props) {
   const presets = useVoicePresets()
   const camera = s.camera
   const vehicle = s.vehicle
@@ -253,12 +251,6 @@ export function Preferences({ settings: s, update, open, screen, nav, practice }
           </a>
         </p>
         <p>
-          Kuala Lumpur sample street data is provided under the Open Database License.{' '}
-          <a href="./kl.json" download>
-            Download street data
-          </a>
-        </p>
-        <p>
           MapLibre GL JS · Photon by komoot · Routing by Valhalla and FOSSGIS.{' '}
           <a target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/fixthemap">
             Fix the map
@@ -335,8 +327,8 @@ export function Preferences({ settings: s, update, open, screen, nav, practice }
         change={(highAccuracy) => update({ highAccuracy })}
       />
       <p className="muted">
-        GPS is {nav.gps}
-        {nav.fix ? ' · ±' + Math.round(nav.fix.accuracy) + ' m' : ''}. Accuracy settings apply when you next
+        GPS is {nav?.gps ?? 'idle'}
+        {nav?.fix ? ' · ±' + Math.round(nav.fix.accuracy) + ' m' : ''}. Accuracy settings apply when you next
         start GPS.
       </p>
       <h3>New routes</h3>
@@ -356,15 +348,6 @@ export function Preferences({ settings: s, update, open, screen, nav, practice }
         <span>Install ATLAS</span>
         <ChevronRight />
       </button>
-      {practice && (
-        <button className="row" onClick={practice} aria-label="Practice drive">
-          <Route />
-          <span>
-            Practice drive<small>Learn the controls on an offline sample route.</small>
-          </span>
-          <ChevronRight />
-        </button>
-      )}
       <button className="row link" onClick={() => open('Map credits')}>
         Map credits
       </button>

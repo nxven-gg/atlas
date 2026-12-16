@@ -40,10 +40,17 @@ export function providerClient<T>(name: string, maxEntries: number, ttl: number)
       if (!response.ok) {
         if (binary && (response.status === 415 || response.status === 406))
           throw new UnsupportedRouteFormat('Binary routes unsupported.')
-        if (response.status === 400 && name === 'Valhalla') {
-          if (binary && (await response.json().catch(() => null))?.error_code === 100)
+        if (name === 'Valhalla' && (response.status === 400 || response.status === 404)) {
+          const details = await response.json().catch(() => null)
+          if (binary && details?.error_code === 100)
             throw new UnsupportedRouteFormat('Binary requests unsupported.')
-          throw new Error('No driving route found. Try closer places near a public road.')
+          const message = String(details?.error || '')
+          if (/distance.*(?:exceed|limit)|maximum.*distance/i.test(message))
+            throw new Error('This trip exceeds the routing service’s distance limit. Plan it in shorter legs.')
+          if (/no (?:suitable )?edges|road.*near/i.test(message))
+            throw new Error('A stop is too far from a mapped road. Choose a nearby entrance on the map.')
+          if (response.status === 400 || /no (?:path|route)/i.test(message))
+            throw new Error('No driving route connects these places. Check both stops on the map.')
         }
         throw new Error(name + ' returned an error (' + response.status + '). Try again later.')
       }

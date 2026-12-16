@@ -1,8 +1,8 @@
 # ATLAS
 
-[Open ATLAS](https://nxven-gg.github.io/atlas/) to search for a destination or pick it on the map. The installable web app provides live GPS guidance for drives in Malaysia. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
+[Plan a drive](https://nxven-gg.github.io/atlas/?directions) between two places. Search, enter coordinates or choose a point on the map. The installable web app provides directions without GPS and live guidance with location access. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
 
-[Phone preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
+[Route map](docs/route.png) | [Phone preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
 ![Lane guidance on a calculated Kuala Lumpur route, tested using simulated GPS](docs/desktop.png)
 
@@ -30,10 +30,10 @@ Open the preview URL in a browser. Serve the files over HTTP on localhost or HTT
 
 ## Plan a drive
 
-1. Tap **Use my location** to request GPS permission. You can also set both endpoints manually. Tap a place on the map or open **Where to?** and enter an address, landmark or coordinates like `3.1343, 101.6864`.
-2. Select a result. Choose **Route from my location** for GPS, or enter **From** and tap **Preview route**. To set either point visually, select its field and choose it on the map. **Home**, **Work** and the stars beside search results save places locally.
-3. Check the turn card or tap it for the full directions. Expand the minimap to fit the whole route or follow the vehicle. **Start GPS** follows the device, requests a screen wake lock on supporting devices and recalculates when you leave the route. **End** returns to the home map.
-4. To explore a calculated route before travelling, tap the play icon. The simulation badge stays visible. Tap the playback rate for speeds up to 16×. **Settings → Practice drive** opens a separate fictional route for offline controls practice.
+1. Open **From** to choose your starting point, or tap **Use my location**. Choosing a starting point manually works without GPS. Select a search result for each field, enter a coordinate pair like `3.1343, 101.6864`, or tap **Choose start on map** or **Choose destination on map**. Use the arrows to swap places.
+2. Select **Get directions** to see the full route, travel time and distance. **Directions** lists every turn. **Edit route** keeps both endpoints available for changes.
+3. **Start GPS** uses the device position. If you are away from your chosen start, the route stays fixed until you join the road at A. **Start from my location** explicitly replaces A with your current position and recalculates to B.
+4. Active GPS navigation shows 3D guidance, requests a screen wake lock on supported devices and recalculates after departures from the route. Tap the turn card for directions or expand the minimap to fit the route. **End** returns to the home map.
 
 The blue ribbon follows the route. Cyan tiles highlight recommended lanes, white arrows show other valid options, and grey arrows show the remaining directions. Lane count and turn arrows depend on coverage. The vehicle illustrates the route through the lanes. GPS cannot determine the exact lane you occupy. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
@@ -55,7 +55,7 @@ Visit the deployed HTTPS URL with a trailing slash. Allow the first online load 
 - On iPhone, open in Safari, tap **Share → Add to Home Screen** and confirm.
 - On Android or desktop, use **Settings → Install ATLAS** when the browser offers installation, or the install option in Chrome or Edge.
 
-The production service worker stores the app, theme previews and the sample map locally. After activation the app shell and practice drive work offline. Remote map tiles, online searches, routes and recalculation need connectivity. When tiles are unavailable the route can still be drawn as a simple outline. For an update, close all open ATLAS windows and reopen the app online.
+ATLAS caches the app shell and theme previews. Remote tiles, search, new routes and recalculation need a connection. A calculated route remains visible as an outline when tiles are unavailable. The [direct planner link](https://nxven-gg.github.io/atlas/?directions) also checks for updates on older installations.
 
 ## Deploy to GitHub Pages
 
@@ -82,7 +82,7 @@ The drive test checks six viewport sizes, the smallest active header, place savi
 
 ## Scope and field checks
 
-ATLAS is a prototype. The live route uses Valhalla geometry projected into local metres. Nearby roads and building footprints come from compatible map tiles as they load. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
+The live route uses Valhalla geometry projected into local metres. Nearby roads and building footprints come from compatible map tiles as they load. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
 
 Keep the app in the foreground during GPS testing. Location accuracy, background suspension, device audio policy, MP4 decoding and WebGL performance vary by phone. Before relying on guidance, validate position matching and rerouting on parallel roads, elevated junctions and tunnel approaches, measure heat and battery use, and test installation, speech and audio on physical iOS and Android devices. Use a passenger or controlled test environment for road trials.
 
@@ -91,11 +91,11 @@ Keep the app in the foreground during GPS testing. Location accuracy, background
 | Path | Responsibility |
 | --- | --- |
 | `src/main.tsx`, `src/ui` | Home, planner, trip and maneuver panels, settings and controls |
-| `src/navigation` | State machine, GPS, geographic calculations, provider clients and demo |
+| `src/navigation` | State machine, GPS, geographic calculations, provider clients and route matching |
 | `src/world` | Three.js meshes, road sampling, scenery, cameras, themes and vehicles |
 | `src/map` | MapLibre, nearby geographic features and route-only fallback |
 | `src/voice`, `src/storage.ts` | Audio processing, voice packs and IndexedDB |
-| `public`, `src/sw.js`, `vite.config.ts` | Icons, map extract, manifest and versioned offline cache |
+| `public`, `src/sw.js`, `vite.config.ts` | Icons, manifest and versioned offline cache |
 | `tests`, `.github/workflows` | Browser checks and Pages release workflow |
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The local [GeoJSON extract](public/kl.json) is distributed under the Open Database License. See [map data notes](public/MAP-DATA.txt). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.

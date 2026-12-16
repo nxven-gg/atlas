@@ -16,7 +16,6 @@ export const providers = {
 const requestPlaces = providerClient<Place[]>('Photon', 32, 600_000)
 const requestRoute = providerClient<Route>('Valhalla', 4, 120_000)
 let useBinary = providers.valhalla === defaultEndpoint
-const kualaLumpur = { lat: 3.15, lon: 101.71 }
 
 type Feature = { geometry: { coordinates: number[] }; properties: Record<string, string> }
 
@@ -46,7 +45,7 @@ export function parsePlaces(data: unknown): Place[] {
   return results
 }
 
-export async function searchPlaces(query: string, bias: Point = kualaLumpur, signal?: AbortSignal) {
+export async function searchPlaces(query: string, bias?: Point, signal?: AbortSignal) {
   const text = query.trim()
   if (text.length < 2) return []
   const coordinates = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(text)
@@ -58,7 +57,7 @@ export async function searchPlaces(query: string, bias: Point = kualaLumpur, sig
   const url = new URL(providers.photon)
   url.searchParams.set('q', text)
   url.searchParams.set('limit', '7')
-  if (validPoint(bias)) {
+  if (bias && validPoint(bias)) {
     url.searchParams.set('lat', bias.lat.toFixed(2))
     url.searchParams.set('lon', bias.lon.toFixed(2))
   }

@@ -9,7 +9,6 @@ import {
   MapPin,
   Minus,
   Plus,
-  Search,
   Star,
   X,
   Navigation,
@@ -81,7 +80,8 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
   }, [])
   function pin(place: Place) {
     const field = picking?.field || 'To'
-    plan({ ...picking, [field]: place })
+    const next = { ...picking, [field]: place }
+    plan({ ...next, field: field === 'From' ? 'To' : undefined })
   }
   return (
     <>
@@ -140,13 +140,21 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
           </div>
         ) : (
           <>
-            <button className="home-search search" aria-label="Plan a drive" onClick={() => plan()}>
-              <Search size={24} strokeWidth={2.3} />
-              <span>Where to?</span>
-              <i>
-                <ArrowUpRight size={21} strokeWidth={2.7} />
-              </i>
-            </button>
+            <div className="quick-plan">
+              <button className="choose-start" onClick={() => plan({ field: 'From' })}>
+                <b>A</b>
+                <span>From</span>
+                <strong>
+                  {fix && Date.now() - fix.timestamp < 30000 ? 'Current location' : 'Starting point'}
+                </strong>
+              </button>
+              <button className="choose-end" aria-label="Plan a drive" onClick={() => plan()}>
+                <b>B</b>
+                <span>To</span>
+                <strong>Where to?</strong>
+                <ArrowUpRight size={21} />
+              </button>
+            </div>
             <div className="shortcuts">
               {shortcuts.map(({ name, key, icon: Icon, panel }) => (
                 <button

@@ -17,12 +17,6 @@ interface Props {
 }
 
 const city: Point = { lat: 3.1548, lon: 101.7117 }
-const localBounds: [number, number, number, number] = [101.6895, 3.1186, 101.7333, 3.1624]
-
-function withinCity({ lon, lat }: Point) {
-  return lon >= localBounds[0] && lon <= localBounds[2] && lat >= localBounds[1] && lat <= localBounds[3]
-}
-
 function padding(width: number, height: number) {
   if (width >= 800 || (height <= 500 && width > height)) {
     return { left: Math.min(370, width * 0.44), right: 0, top: 0, bottom: 0 }
@@ -51,7 +45,7 @@ export default function HomeMap(props: Props) {
   const element = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
   const [failed, setFailed] = useState(false)
-  const [local, setLocal] = useState(!online)
+  const [attempt, retry] = useState(0)
   const lastZoom = useRef(zoomDelta)
   const current = useRef<MapLibre | null>(null)
   const remembered = useRef<{ center: Point; zoom: number } | undefined>(undefined)
@@ -59,32 +53,26 @@ export default function HomeMap(props: Props) {
 
   useEffect(() => {
     setFailed(false)
-    setLocal(!online)
-  }, [online])
-
-  useEffect(() => {
+    if (!online) return
     const host = element.current!
     const fix = latest.current.position
-    const initial = remembered.current?.center ?? fix ?? city
-    const start = local && !withinCity(initial) ? city : initial
+    const start = remembered.current?.center ?? fix ?? city
     let view: MapLibre
     let disposed = false
     function fallback() {
       if (disposed) return
-      if (local) setFailed(true)
-      else setLocal(true)
+      setFailed(true)
     }
     try {
       view = new MapLibre({
         container: host,
-        ...baseMap(night, local, true),
+        ...baseMap(night, true),
         canvasContextAttributes: { antialias: devicePixelRatio < 2 },
         center: coords(start),
         zoom: remembered.current?.zoom ?? (fix ? 15.6 : 14.45),
-        minZoom: local ? 13.8 : 2,
-        maxZoom: local ? 17 : 20,
-        maxBounds: local ? localBounds : undefined,
-        pitch: local ? 0 : 28,
+        minZoom: 1,
+        maxZoom: 20,
+        pitch: 28,
         maxPitch: 50,
         dragRotate: false,
         pitchWithRotate: false,
@@ -117,7 +105,7 @@ export default function HomeMap(props: Props) {
     view.once('load', () => {
       if (disposed) return
       clearTimeout(timeout)
-      if (!local) addPlaces(view, night)
+      addPlaces(view, night)
       view.on('click', (event) => {
         if (!disposed) latest.current.onChoose(choosePlace(event, view))
       })
@@ -129,12 +117,12 @@ export default function HomeMap(props: Props) {
       clearTimeout(timeout)
       observer.disconnect()
       const center = view.getCenter()
-      if (!local) remembered.current = { center: { lat: center.lat, lon: center.lng }, zoom: view.getZoom() }
+      remembered.current = { center: { lat: center.lat, lon: center.lng }, zoom: view.getZoom() }
       current.current = null
       setMap(undefined)
       view.remove()
     }
-  }, [local, night])
+  }, [online, night, attempt])
 
   useEffect(() => {
     if (!map || map !== current.current) return
@@ -145,7 +133,7 @@ export default function HomeMap(props: Props) {
   }, [map, zoomDelta])
 
   useEffect(() => {
-    if (!map || map !== current.current || !position || (local && !withinCity(position))) return
+    if (!map || map !== current.current || !position) return
     if (lastFocus.current !== recenter) {
       lastFocus.current = recenter
       map.easeTo({ center: coords(position), zoom: 15.6, duration: 500 })
@@ -175,19 +163,28 @@ export default function HomeMap(props: Props) {
       map.off('zoom', resizeRing)
       location.remove()
     }
-  }, [map, local, position, recenter])
+  }, [map, position, recenter])
 
   return (
     <div className="home-map">
       <div className="cartography" ref={element} />
-      {failed && (
+      {(failed || !online) && (
         <div className="home-unavailable" role="status">
           <MapPinned />
-          Map unavailable. Search for a place.
+          {online ? (
+            <>
+              Map unavailable. Search for a place.
+              <button className="link" onClick={() => retry((x) => x + 1)}>
+                Retry map
+              </button>
+            </>
+          ) : (
+            'Connect to load the map.'
+          )}
         </div>
       )}
       <button className="credits" aria-label="Map credits" onClick={credits}>
-        <Info size={12} /> {local && !failed && 'KL offline · '}© OpenStreetMap
+        <Info size={12} /> © OpenStreetMap
       </button>
     </div>
   )

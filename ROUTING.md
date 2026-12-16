@@ -21,7 +21,7 @@ The [Valhalla public demo](https://valhalla.github.io/valhalla/start/introductio
 
 - Each browser tab serializes each provider's requests, spacing starts by at least 1.1 seconds. HTTP 429 and 503 pause requests to that service for at least one minute. Requests time out after 15 seconds.
 - A tab holds up to 32 search results for ten minutes and four route responses for two minutes in memory. ATLAS keeps recent destinations locally. The service worker caches the application shell separately.
-- Search suggestions send the typed query after a pause and a location bias rounded to two decimals to Photon. The bias defaults to Kuala Lumpur. Entering a latitude and longitude pair such as `3.1343, 101.6864` resolves locally.
+- Search suggestions send the typed query after a pause and a location bias rounded to two decimals to Photon. There is no geographic bias before a position or origin is available. Entering a latitude and longitude pair such as `3.1343, 101.6864` resolves locally.
 - A route request sends the chosen origin, destination and driving preferences to Valhalla. A recalculation uses the latest position and the current destination. GPS progress matching runs on the device. Map requests can reveal the viewed area. Public services may log requests.
 - The browser cannot enforce traffic limits across a user population. Before expanding beyond a small test, use your own compatible instances or arrange suitable provider capacity. Public demo uptime and capacity vary.
 
@@ -35,6 +35,6 @@ If the server rejects the format or the road data cannot be decoded, ATLAS makes
 
 The browser location API needs a secure origin and permission. Live guidance ignores fixes older than 20 seconds or with reported accuracy worse than 60 m. It uses heading while moving to distinguish overlapping roads. Three consecutive deviations outside the accuracy-dependent corridor, sustained travel in reverse along the route, or a deviation above 150 m trigger recalculation. Attempts are spaced by 30 seconds and capped at three per continuous deviation. Regaining the route, starting again or stopping ends that sequence. Arrival requires proximity to both the matched route end and the road endpoint with reported accuracy of 30 m or better. Test GPS behavior, tunnels, elevated roads and parallel roads on real phones before relying on guidance.
 
-The Kuala Lumpur demo uses illustrative geometry and maneuvers. Its labels identify a sample drive. Simulation advances only when explicitly started and uses an average speed for playback. It can also preview a calculated route. The bundled demo runs offline. New place searches, fresh routes, recalculation and remote map tiles require connectivity.
+The planner needs no GPS permission for two user-selected endpoints. Manual trips wait for a reliable position on the first road within 100 m of the selected route start. GPS elsewhere cannot change a manually planned route until the user chooses **Start from my location**. The engine has no automatic playback. Fresh routes, recalculation, online place searches and map tiles require connectivity.
 
 Run `npm test -- src/navigation/navigation.test.ts` for synthetic tests covering lane decoding, GPS, cancellation, provider throttling and route progress.

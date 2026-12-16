@@ -8,6 +8,21 @@ def check_drive(page, url):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(16000)
+    # Test-only recorded API shape. No external routing, map tiles or GPS needed.
+    requests = []
+    def respond(request):
+        requests.append(request.request.url)
+        request.fulfill(json={"trip": {"summary":{"time": 120}, "legs":[{
+            "shape":"gfg_Eyma_aE}CcJbAgCbAkC",
+            "maneuvers":[
+                dict(type=1, instruction="Depart.", begin_shape_index=0, end_shape_index=1, time=20),
+                dict(type=10, instruction="Turn right.", begin_shape_index=1, end_shape_index=3, time=100),
+                dict(type=4, instruction="Arrived.", begin_shape_index=3, end_shape_index=3, time=0)
+            ]
+        }]}})
+    page.route("https://valhalla1.openstreetmap.de/route", respond)
+    page.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(json={
+        "version":8, "sources":{}, "layers":[{"id":"background","type":"background"}]}))
     page.goto(url)
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     expect(button("Plan a drive")).to_be_visible()
@@ -26,22 +41,35 @@ def check_drive(page, url):
     }""")
     page.set_viewport_size(dict(width=390, height=844))
     button("Home").click()
-    page.get_by_label("To",exact=True).fill("3.1579, 101.7117")
+    page.get_by_label("To",exact=True).fill("3.14994, 101.713133")
     page.get_by_label("To",exact=True).press("Enter")
     page.locator(".results .row").first.click()
     button("Home").click()
-    expect(page.get_by_label("To",exact=True)).to_have_value("3.1579, 101.7117")
-    page.get_by_label("From", exact=True).fill("3.1343, 101.6864")
+    expect(page.get_by_label("To",exact=True)).to_have_value("3.14994, 101.713133")
+    page.get_by_label("From", exact=True).fill("3.149951, 101.713449")
     page.get_by_label("From", exact=True).press("Enter")
     page.locator(".results .row").first.click()
-    expect(button("Preview route")).to_be_enabled()
+    expect(button("Get directions")).to_be_enabled()
     button("Swap places").click()
-    expect(page.get_by_label("To",exact=True)).to_have_value("3.1343, 101.6864")
-    button("Save 3.1343, 101.6864").click()
+    expect(page.get_by_label("To",exact=True)).to_have_value("3.149951, 101.713449")
+    button("Save 3.149951, 101.713449").click()
+    button("Get directions").click()
+    expect(page.locator(".route-sheet")).to_contain_text("3.14994, 101.713133")
+    expect(page.locator(".route-sheet")).to_contain_text("3.149951, 101.713449")
+    expect(page.locator(".map-endpoint")).to_have_count(2)
+    button("Directions").click()
+    expect(page.locator(".step")).to_have_count(2)
     button("Close").click()
-    page.context.set_offline(True)
-    button("Settings").click()
-    button("Practice drive").click()
+    button("Edit route").click()
+    expect(page.get_by_label("From", exact=True)).to_have_value("3.14994, 101.713133")
+    button("Close").click()
+    page.context.set_geolocation(dict(latitude=1.30,longitude=103.8,accuracy=7))
+    page.context.grant_permissions(["geolocation"])
+    button("Start GPS").click()
+    expect(button("Start from my location")).to_be_visible()
+    assert len(requests) == 1
+    page.context.set_geolocation(dict(latitude=3.14994,longitude=101.713133,accuracy=7))
+    page.wait_for_selector(".badge.live")
     expect(page.locator(".driving-scene")).to_be_visible()
     page.wait_for_selector(".map-car")
     for w, h in [(320, 650), (390, 844), (430, 932), (768, 1024), (812, 375), (1366, 820)]:
@@ -54,17 +82,15 @@ def check_drive(page, url):
           })
         }"""), (w, h)
     page.set_viewport_size(dict(width=390, height=844))
-    button("Practice").click()
-    page.wait_for_function("document.querySelector('.speed b').innerText !== '0'")
+    expect(page.locator(".badge.live")).to_contain_text("GPS")
     page.set_viewport_size(dict(width=320, height=650))
     for selector in (".hud", ".trip"):
         assert page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector
     assert button("Settings").evaluate("e => e.getBoundingClientRect().right <= innerWidth")
     page.set_viewport_size(dict(width=390, height=844))
     page.wait_for_timeout(750)
-    button("Pause").click()
     before = page.locator(".numbers").inner_text()
-    assert before != "177 m"
+    assert page.locator(".trip-progress i").evaluate("e => e.style.width") == "0%"
     button("Themes").click()
     assert page.locator(".themes img").evaluate_all("imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.length)") == 5
     for theme in ("Cyberpunk", "Voxel", "Low Poly", "Cinematic", "Realistic"):
@@ -87,19 +113,16 @@ def check_drive(page, url):
     button("Fit whole route").click()
     button("Follow location").click()
     button("3D driving view").click()
-    button("Simulation speed").click()
-    button("Resume").click()
-    page.wait_for_function("document.querySelector('.speed b').innerText !== '0'")
-    button("Stop navigation").click()
-    expect(button("Practice")).to_be_visible()
+    page.context.set_geolocation(dict(latitude=3.149951, longitude=101.713449, accuracy=8))
+    button("Done").click()
+    expect(button("Plan a drive")).to_be_visible()
+    page.context.set_offline(True)
     page.reload()
     button("Saved").click()
     expect(button("Clear Home")).to_be_visible()
-    expect(button("Unsave 3.1343, 101.6864")).to_be_visible()
+    expect(button("Unsave 3.149951, 101.713449")).to_be_visible()
     button("Close").click()
     button("Settings").click()
-    button("Practice drive").click()
-    page.wait_for_selector(".map-car")
     button("Vehicle").click()
     expect(button("SUV")).to_have_attribute("aria-pressed","true")
     expect(button("Red")).to_have_attribute("aria-pressed","true")
@@ -110,14 +133,8 @@ def check_drive(page, url):
     page.get_by_label("To",exact=True).press("Enter")
     expect(page.locator(".warning")).to_contain_text(re.compile("internet|connection"))
     button("Close").click()
-    button("Practice").click()
-    for _ in range(4):
-        button("Simulation speed").click()
-    page.wait_for_selector(".badge.arrived", timeout=55000)
-    expect(button("Done")).to_be_visible()
-    button("Done").click()
     assert not errors, errors
-    print("Drive, layouts, five themes, camera, 2D, saved settings, subpath, offline demo arrival passed.")
+    print("Directions, manual start, GPS, layouts, themes, camera, map, offline and settings passed.")
 
 
 if __name__ == "__main__":

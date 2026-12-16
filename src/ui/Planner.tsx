@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowRight,
-  Circle,
   Clock3,
   LocateFixed,
   MapPin,
@@ -31,7 +30,7 @@ type PlannerProps = {
 }
 
 function currentLocation(fix: Fix): Place {
-  return { lat: fix.lat, lon: fix.lon, name: 'Current location' }
+  return { lat: fix.lat, lon: fix.lon, name: 'Current location', device: true }
 }
 
 export function Planner({
@@ -47,18 +46,22 @@ export function Planner({
 }: PlannerProps) {
   const fresh = fix && Date.now() - fix.timestamp < 30000 ? fix : undefined
   const [origin, setOrigin] = useState<Place | undefined>(
-    initial.From ?? (fresh ? currentLocation(fresh) : undefined),
+    initial.From ?? (!saveAs && fresh && initial.field !== 'From' ? currentLocation(fresh) : undefined),
   )
   const [destination, setDest] = useState(initial.To)
-  const [field, setField] = useState<Field>(initial.To && !origin ? 'From' : 'To')
-  const [query, setQuery] = useState('')
+  const [field, setField] = useState<Field>(initial.field ?? (initial.To && !origin ? 'From' : 'To'))
+  const [drafts, setDrafts] = useState({ From: '', To: '' })
+  const query = drafts[field]
+  function setQuery(value: string, target = field) {
+    setDrafts((current) => ({ ...current, [target]: value }))
+  }
   const [places, setPlaces] = useState<Place[]>([])
   const [error, showError] = useState('')
   const [busy, setBusy] = useState('')
   const request = useRef<AbortController | null>(null)
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
-  const here = origin?.name === 'Current location'
+  const here = origin?.device
   function cancel() {
     clearTimeout(typing.current)
     request.current?.abort()
@@ -77,7 +80,7 @@ export function Planner({
     if (field !== which) {
       cancel()
       setField(which)
-      setQuery('')
+      if (drafts[which].trim().length >= 2) find(drafts[which])
     }
     inputs.current[which]?.select()
   }
@@ -94,7 +97,10 @@ export function Planner({
       if (!destination) inputs.current.To?.focus()
     } else {
       setDest(place)
-      if (!origin) setField('From')
+      if (!origin) {
+        setField('From')
+        if (drafts.From) find(drafts.From)
+      }
     }
   }
   async function run(label: string, task: (signal: AbortSignal) => Promise<void>) {
@@ -125,8 +131,8 @@ export function Planner({
     setField(which)
     if (which === 'To') setDest(undefined)
     else setOrigin(undefined)
-    setQuery(value)
-    if (value.trim().length >= 3 && !/^[-+0-9.,\s]+$/.test(value))
+    setQuery(value, which)
+    if (value.trim().length >= 3 && (!/^[-+0-9.,\s]+$/.test(value) || value.includes(',')))
       typing.current = setTimeout(() => find(value), 600)
   }
   function plan(useGPS = false) {
@@ -140,7 +146,7 @@ export function Planner({
         onFix(result)
         from = currentLocation(result)
         setOrigin(from)
-        if (field === 'From') setQuery('')
+        setQuery('', 'From')
         if (!destination) {
           setField('To')
           inputs.current.To?.focus()
@@ -187,19 +193,19 @@ export function Planner({
             const value = which === 'From' ? origin : destination
             return (
               <div className={'place ' + (field === which ? 'active' : '')} key={which}>
-                {which === 'From' ? <Circle size={15} /> : <MapPin size={18} />}
+                {saveAs ? <MapPin size={18} /> : <span className="from-to">{which}</span>}
                 <input
                   aria-label={which}
                   ref={(el) => {
                     inputs.current[which] = el
                   }}
-                  data-current-input={which === field && !destination ? 'yes' : undefined}
+                  data-current-input={which === field && !value ? 'yes' : undefined}
                   autoComplete="off"
                   enterKeyHint="search"
                   placeholder={
-                    saveAs ? 'Search for an address' : which === 'To' ? 'Where to?' : 'Choose starting point'
+                    saveAs ? 'Search for an address' : which === 'To' ? 'Destination' : 'Starting point'
                   }
-                  value={value?.name ?? (field === which ? query : '')}
+                  value={value?.name ?? drafts[which]}
                   onFocus={() => focus(which)}
                   onChange={(e) => edit(which, e.target.value)}
                 />
@@ -237,8 +243,17 @@ export function Planner({
             aria-label="Swap places"
             disabled={!origin || !destination || !!busy}
             onClick={() => {
+              if (!origin || !destination) return
               setOrigin(destination)
-              setDest(origin)
+              setDest(
+                origin.device
+                  ? {
+                      lat: origin.lat,
+                      lon: origin.lon,
+                      name: origin.lat.toFixed(5) + ', ' + origin.lon.toFixed(5),
+                    }
+                  : origin,
+              )
               cancel()
             }}
           >
@@ -259,7 +274,7 @@ export function Planner({
           {error}
         </p>
       )}
-      {!saveAs && !origin && !query && (
+      {!saveAs && !origin && !query && !drafts.From && (
         <button
           className={destination ? 'primary wide' : 'row link'}
           onClick={() => plan(true)}
@@ -272,7 +287,7 @@ export function Planner({
       {here && fix && !saveAs && <p className="muted">GPS accuracy ±{Math.round(fix.accuracy)} m</p>}
       {origin && destination && (
         <button className="primary wide" disabled={!!busy} onClick={() => plan()}>
-          Preview route <ArrowRight size={19} />
+          Get directions <ArrowRight size={19} />
         </button>
       )}
       {destination && !saveAs && (
@@ -283,7 +298,7 @@ export function Planner({
         </div>
       )}
       <div className="results">{results(places, 'search')}</div>
-      {onPick && !saveAs && !query && !(origin && destination) && (
+      {onPick && !saveAs && !query && (
         <button
           className="row link"
           disabled={!!busy}

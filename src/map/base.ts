@@ -9,44 +9,6 @@ setWorkerUrl(worker)
 
 export const coords = (p: Point): [number, number] => [p.lon, p.lat]
 
-function localStyle(night: boolean): StyleSpecification {
-  return {
-    version: 8,
-    sources: { city: { type: 'geojson', data: new URL('kl.json', document.baseURI).href } },
-    layers: [
-      { id: 'land', type: 'background', paint: { 'background-color': night ? '#172232' : '#e9eef3' } },
-      {
-        id: 'green',
-        type: 'fill',
-        source: 'city',
-        filter: ['==', 'kind', 'green'],
-        paint: { 'fill-color': night ? '#183e3a' : '#a3e2bc' },
-      },
-      {
-        id: 'water',
-        type: 'fill',
-        source: 'city',
-        filter: ['==', 'kind', 'water'],
-        paint: { 'fill-color': night ? '#134571' : '#83d9f5' },
-      },
-      {
-        id: 'minor',
-        type: 'line',
-        source: 'city',
-        filter: ['==', 'kind', 'minor'],
-        paint: { 'line-color': night ? '#344255' : '#fff', 'line-width': 2 },
-      },
-      {
-        id: 'main',
-        type: 'line',
-        source: 'city',
-        filter: ['==', 'kind', 'main'],
-        paint: { 'line-color': night ? '#4a5a6b' : '#fff', 'line-width': 5 },
-      },
-    ],
-  }
-}
-
 const fillColors: Record<string, string> = {
   water: '#81d6f8',
   park: '#9fe4b8',
@@ -140,8 +102,7 @@ function nightPalette(style: StyleSpecification) {
   }
 }
 
-export function baseMap(night: boolean, local: boolean, home = false) {
-  if (local) return { style: localStyle(night) }
+export function baseMap(night: boolean, home = false) {
   return {
     style: night ? nightStyleURL : styleURL,
     transformStyle: (_: StyleSpecification | undefined, style: StyleSpecification) => {

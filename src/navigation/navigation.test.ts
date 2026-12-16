@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PbfWriter } from 'pbf'
-import type { VoiceEvent } from '../types'
-import { demoRoute } from './demo'
+import type { Route, VoiceEvent } from '../types'
 import { guidance, Navigator } from './engine'
 import { bearing, cumulativeDistances, distance, matchPosition, remainingSeconds, sampleRoute } from './geo'
 import { locate } from './geolocation'
@@ -13,7 +12,20 @@ import { encodeRoute, parseBinaryTrip } from './valhallaPbf'
 const settings = { avoidTolls: true, avoidHighways: false }
 const start = { name: 'Origin', lat: 3.141, lon: 101.702 }
 const end = { name: 'Destination', lat: 3.145, lon: 101.704 }
-const liveRoute = { ...demoRoute, demo: false }
+const points = [start, { ...end, lon: start.lon }]
+const distances = cumulativeDistances(points)
+const liveRoute: Route = {
+  ...parseTrip(routeResponse(), start, points[1]),
+  points,
+  distances,
+  times: [0, 60],
+  seconds: 60,
+  meters: distances[1],
+  maneuvers: [
+    { at: 180, event: 'right', instruction: 'Turn right.' },
+    { at: distances[1], event: 'arrived', instruction: 'You have arrived.' },
+  ],
+}
 
 function routeResponse() {
   return {
@@ -188,7 +200,7 @@ describe('routing and search', () => {
     const fetch = vi.fn(async (_url: string, _request: RequestInit) => Response.json(routeResponse()))
     vi.stubGlobal('fetch', fetch)
     const route = await calculateRoute(start, end, settings)
-    expect(route.demo).toBe(false)
+    expect(route).toMatchObject({ origin: start, destination: end })
     await calculateRoute(start, end, settings)
     expect(fetch).toHaveBeenCalledTimes(1)
     const init = fetch.mock.calls[0][1]
@@ -207,7 +219,7 @@ describe('routing and search', () => {
     vi.stubGlobal('fetch', fetch)
     const trip = calculateRoute(end, start, settings)
     await vi.advanceTimersByTimeAsync(3000)
-    expect((await trip).demo).toBe(false)
+    expect(await trip).toMatchObject({ origin: end, destination: start })
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(fetch.mock.calls[0][0]).toBe(fetch.mock.calls[1][0])
     const init = fetch.mock.calls[1][1]
@@ -292,11 +304,25 @@ describe('navigation sessions', () => {
   }
 
   it('tracks geodesic progress with a smooth route preview', () => {
-    const point = sampleRoute(liveRoute, 460)
-    expect(matchPosition(liveRoute, point).progress).toBeCloseTo(460, 3)
+    const point = sampleRoute(liveRoute, 360)
+    expect(matchPosition(liveRoute, point).progress).toBeCloseTo(360, 3)
     expect(bearing(liveRoute.points[0], sampleRoute(liveRoute, 8))).toBeLessThan(10)
     expect(distance(start, start)).toBe(0)
     expect(distance({ lat: 0, lon: 179.999 }, { lat: 0, lon: -179.999 })).toBeCloseTo(222.39, 1)
+  })
+
+  it('matches the right road deep into a long trip and on either side of the date line', () => {
+    const points = Array.from({ length: 24001 }, (_, i) => ({
+      lat: 3 + Math.sin(i / 240) * 0.01,
+      lon: ((177 + i * 0.00025 + 180) % 360) - 180,
+    }))
+    const distances = cumulativeDistances(points)
+    const route = { ...liveRoute, points, distances, meters: distances.at(-1)! }
+    for (const index of [1, 5000, 11999, 12000, 20905, 24000]) {
+      const fix = matchPosition(route, points[index])
+      expect(fix.progress).toBeCloseTo(distances[index], 3)
+      expect(fix.offset).toBeCloseTo(0, 4)
+    }
   })
 
   it('resolves an overlapping return leg with a moving GPS heading', () => {
@@ -312,27 +338,27 @@ describe('navigation sessions', () => {
     const route = parseBinaryTrip(binaryResponse(), start, end)
     const { engine, atPosition } = session()
     engine.preview(route)
-    engine.start('live')
+    engine.start()
     const { lat, lon } = route.points[0]
     atPosition(lat, lon, 6)
-    expect(guidance(engine.snapshot())).toMatchObject({
+    expect(guidance(engine.snapshot()!)).toMatchObject({
       currentRoad: 'Jalan Perak',
       laneCount: 2,
       speedLimit: 50,
     })
     atPosition(lat + 0.0005, lon, 6)
-    expect(guidance(engine.snapshot())).toMatchObject({ offRoute: true, speedLimit: undefined })
+    expect(guidance(engine.snapshot()!)).toMatchObject({ offRoute: true, speedLimit: undefined })
     vi.advanceTimersByTime(22_000)
     const final = route.points.at(-1)!
     atPosition(final.lat, final.lon, 8)
-    expect(guidance(engine.snapshot())).toMatchObject({ mode: 'live', gps: 'unavailable', speed: null })
+    expect(guidance(engine.snapshot()!)).toMatchObject({ mode: 'live', gps: 'unavailable', speed: null })
     engine.stop()
   })
 
   it('recalculates after sustained travel backwards along the same road', () => {
     const { engine, atPosition, events } = session()
     engine.preview(liveRoute)
-    engine.start('live')
+    engine.start()
     for (const meters of [95, 57, 44, 30]) {
       const fix = sampleRoute(liveRoute, meters)
       const heading = bearing(fix, sampleRoute(liveRoute, meters - 5))
@@ -342,37 +368,73 @@ describe('navigation sessions', () => {
     engine.stop()
   })
 
-  it('simulates movement only on request, pauses, resumes and arrives exactly once', () => {
+  it('starts empty and cannot advance without GPS, even with a route selected', () => {
     vi.useFakeTimers()
-    const { events, engine } = session()
-    engine.start('live')
-    expect(engine.snapshot().mode).toBe('preview')
-    expect(events).toEqual([])
-    engine.start('simulation')
-    vi.advanceTimersByTime(8500)
-    expect(events).toEqual(['junction', 'keep-right'])
-    const progress = engine.snapshot().progress
-    expect(progress).toBeGreaterThan(110)
-    engine.pause()
-    vi.advanceTimersByTime(1000)
-    expect(engine.snapshot().progress).toBe(progress)
-    engine.setRate(4)
-    engine.resume()
+    const { events, engine, report, clearWatch } = session()
+    expect(engine.snapshot()).toBeNull()
+    engine.start()
+    expect(engine.snapshot()).toBeNull()
+    engine.preview(liveRoute)
+    expect(engine.snapshot()).toMatchObject({ mode: 'preview', progress: 0 })
+    engine.start()
     vi.advanceTimersByTime(120000)
-    expect(engine.snapshot().mode).toBe('arrived')
-    expect(events.filter((e) => e === 'arrived')).toHaveLength(1)
-    expect(events).toContain('approaching')
-    expect(events).toContain('exit-highway')
-    expect(vi.getTimerCount()).toBe(0)
+    expect(engine.snapshot()).toMatchObject({ mode: 'live', gps: 'requesting', progress: 0 })
+    expect(events).toEqual([])
     engine.stop()
-    expect(engine.snapshot().progress).toBe(0)
+    report(80)
+    expect(engine.snapshot()).toBeNull()
+    expect(clearWatch).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('preserves a manual start when the device is far away or already near the destination', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { events, engine, report, atPosition } = session()
+    engine.preview(liveRoute)
+    engine.start()
+    atPosition(1.3, 103.8, 5)
+    expect(engine.snapshot()?.error).toContain('selected start')
+    // Still too far from the road, even though the endpoint is close.
+    for (let i = 0; i < 4; i++) report(20, 5, 0.0005)
+    report(190)
+    report(liveRoute.meters)
+    expect(engine.snapshot()).toMatchObject({
+      waitingForStart: true,
+      route: liveRoute,
+      mode: 'live',
+      progress: 0,
+      offRoute: false,
+      rerouting: false,
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+    report(2)
+    expect(engine.snapshot()).toMatchObject({ waitingForStart: false, gps: 'tracking', error: null })
+    report(130)
+    report(liveRoute.meters - 60)
+    report(liveRoute.meters)
+    report(liveRoute.meters)
+    expect(engine.snapshot()?.mode).toBe('arrived')
+    expect(events).toEqual(['junction', 'right', 'approaching', 'arrived'])
+    engine.stop()
+  })
+
+  it('allows an explicit current location trip to match a newer GPS position', () => {
+    const { engine, report } = session()
+    engine.preview({ ...liveRoute, origin: { ...start, name: 'Current location', device: true } })
+    engine.start()
+    report(125)
+    expect(engine.snapshot()?.progress).toBeCloseTo(125)
+    expect(engine.snapshot()?.waitingForStart).toBe(false)
+    engine.stop()
   })
 
   it('handles user denial and clears the watch on stopping', async () => {
     const { engine, deny, clearWatch } = session()
     await expect(locate()).rejects.toThrow('permission denied')
     engine.preview(liveRoute)
-    engine.start('live')
+    engine.start()
     deny()
     expect(engine.snapshot()).toMatchObject({ gps: 'denied', mode: 'preview' })
     expect(clearWatch).toHaveBeenCalledWith(845)
@@ -381,17 +443,17 @@ describe('navigation sessions', () => {
   it('avoids declaring arrival from inaccurate GPS and discards stale callbacks', () => {
     const { engine, report, clearWatch } = session()
     engine.preview(liveRoute)
-    engine.start('live')
-    report(125)
-    expect(guidance(engine.snapshot())).toMatchObject({ gps: 'tracking', heading: 92, speed: 14 })
+    engine.start()
+    report(25)
+    expect(guidance(engine.snapshot()!)).toMatchObject({ gps: 'tracking', heading: 92, speed: 14 })
     report(liveRoute.meters, 140)
     expect(engine.snapshot()).toMatchObject({ gps: 'inaccurate', mode: 'live' })
     report(liveRoute.meters)
-    expect(engine.snapshot().mode).toBe('arrived')
+    expect(engine.snapshot()?.mode).toBe('arrived')
     expect(clearWatch).toHaveBeenCalledOnce()
     engine.stop()
     report(5)
-    expect(engine.snapshot().mode).toBe('preview')
+    expect(engine.snapshot()).toBeNull()
   })
 
   it('recovers from temporary deviation and ignores a late reroute after stopping', async () => {
@@ -399,17 +461,17 @@ describe('navigation sessions', () => {
     vi.stubGlobal('fetch', fetch)
     const { engine, report, events } = session()
     engine.preview(liveRoute)
-    engine.start('live')
+    engine.start()
     report(20)
     report(21, 5, 0.0005)
-    expect(engine.snapshot().offRoute).toBe(true)
+    expect(engine.snapshot()?.offRoute).toBe(true)
     report(31)
-    expect(engine.snapshot().offRoute).toBe(false)
+    expect(engine.snapshot()?.offRoute).toBe(false)
     report(35, 5, 0.003)
     expect(events).toContain('recalculating')
     engine.stop()
     await Promise.resolve()
-    expect(engine.snapshot()).toMatchObject({ route: liveRoute, mode: 'preview', rerouting: false })
+    expect(engine.snapshot()).toBeNull()
   })
 
   it('starts a new route on persistent deviation and rematches the latest fix', async () => {
@@ -417,20 +479,20 @@ describe('navigation sessions', () => {
     vi.stubGlobal('fetch', fetch)
     const { engine, report, atPosition } = session()
     engine.preview(liveRoute)
-    engine.start('live')
+    engine.start()
     report(2)
     const first = decodePolyline(routeResponse().trip.legs[0].shape)[0]
     report(10, 5, 0.0005)
     report(12, 5, 0.0005)
-    expect(engine.snapshot().rerouting).toBe(false)
+    expect(engine.snapshot()?.rerouting).toBe(false)
     report(13, 5, 0.0005)
-    expect(engine.snapshot().rerouting).toBe(true)
+    expect(engine.snapshot()?.rerouting).toBe(true)
     atPosition(first.lat, first.lon, 7)
-    await vi.waitFor(() => expect(engine.snapshot().rerouting).toBe(false), { timeout: 2500 })
+    await vi.waitFor(() => expect(engine.snapshot()?.rerouting).toBe(false), { timeout: 2500 })
     expect(fetch).toHaveBeenCalledOnce()
-    expect(engine.snapshot().route.points[0]).toEqual(first)
-    expect(engine.snapshot().offRoute).toBe(false)
-    expect(engine.snapshot().progress).toBeCloseTo(0)
+    expect(engine.snapshot()?.route.points[0]).toEqual(first)
+    expect(engine.snapshot()?.offRoute).toBe(false)
+    expect(engine.snapshot()?.progress).toBeCloseTo(0)
     engine.stop()
   })
 })

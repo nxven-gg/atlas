@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Map as MapLibre, Marker, LngLatBounds } from 'maplibre-gl'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Map as MapLibre, Marker, LngLatBounds, MercatorCoordinate } from 'maplibre-gl'
 import { baseMap, coords } from './base'
 import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
@@ -9,6 +9,7 @@ import { enrich } from './context'
 interface Props {
   night?: boolean
   hidden?: boolean
+  overview?: boolean
   route: Route
   position: Point
   heading: number
@@ -18,6 +19,78 @@ interface Props {
   expand: () => void
   credits: () => void
   onContext: (route: Route) => void
+}
+
+function overviewPadding(width: number, height: number) {
+  const side = Math.min(width * 0.17, 100)
+  return {
+    left: side,
+    right: side,
+    top: Math.min(108, height * 0.21),
+    bottom: Math.min(width >= 850 ? 256 : 304, height * 0.49),
+  }
+}
+
+function fitTrip(map: MapLibre, bounds: LngLatBounds, duration = 0) {
+  const host = map.getContainer()
+  map.fitBounds(bounds, {
+    padding: overviewPadding(host.clientWidth, host.clientHeight),
+    maxZoom: 19,
+    bearing: 0,
+    duration,
+  })
+}
+
+// Show the actual trip even while the base style loads, or if WebGL is unavailable.
+function RouteOutline({ route, bounds }: { route: Route; bounds: LngLatBounds }) {
+  const [size, resize] = useState([innerWidth, innerHeight])
+  const element = useRef<SVGSVGElement>(null)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      resize([contentRect.width, contentRect.height])
+    })
+    observer.observe(element.current!)
+    return () => observer.disconnect()
+  }, [])
+  const [width, height] = size
+  const path = useMemo(() => {
+    const { left, right, top, bottom } = overviewPadding(width, height)
+    const nw = MercatorCoordinate.fromLngLat(bounds.getNorthWest())
+    const se = MercatorCoordinate.fromLngLat(bounds.getSouthEast())
+    const scale = Math.min(
+      (width - left - right) / Math.max(se.x - nw.x, 1e-10),
+      (height - top - bottom) / Math.max(se.y - nw.y, 1e-10),
+      512 * 2 ** 19,
+    )
+    const x = (width + left - right - (nw.x + se.x) * scale) / 2
+    const y = (height + top - bottom - (nw.y + se.y) * scale) / 2
+    return route.points.map((point) => {
+      const p = MercatorCoordinate.fromLngLat(coords(point))
+      return (x + p.x * scale).toFixed(1) + ',' + (y + p.y * scale).toFixed(1)
+    })
+  }, [bounds, route, width, height])
+  const points = path.join(' ')
+  return (
+    <svg
+      ref={element}
+      className="sketch outline"
+      role="img"
+      aria-label={route.origin.name + ' to ' + route.destination.name}
+    >
+      <g fill="none" strokeLinejoin="round">
+        <polyline points={points} stroke="#0756ce" strokeWidth="9" />
+        <polyline points={points} stroke="#25c6ff" strokeWidth="5" />
+      </g>
+      {[path[0], path.at(-1)].map((point, i) => (
+        <g transform={'translate(' + point + ')'} key={i}>
+          <circle r="16" fill={i ? '#d61f53' : '#105bde'} stroke="white" strokeWidth="3" />
+          <text fill="white" textAnchor="middle" y="5" fontWeight="800">
+            {i ? 'B' : 'A'}
+          </text>
+        </g>
+      ))}
+    </svg>
+  )
 }
 
 function Sketch({ position, route, heading, north }: Props) {
@@ -51,7 +124,14 @@ function Sketch({ position, route, heading, north }: Props) {
 }
 
 export default function MapView(props: Props) {
-  const { route, position, heading, full, north, online, night = false, hidden = false } = props
+  const { route, position, heading, overview = false, north, online, night = false } = props
+  const full = props.full || overview
+  const hidden = !!props.hidden && !overview
+  const bounds = useMemo(() => {
+    const box = new LngLatBounds()
+    for (const p of route.points) box.extend(coords(p))
+    return box
+  }, [route])
   const latest = useRef(props)
   latest.current = props
   const div = useRef<HTMLDivElement>(null)
@@ -60,11 +140,10 @@ export default function MapView(props: Props) {
   const [failed, fail] = useState(false)
   const [follow, setFollow] = useState(true)
   const arrow = useRef<Marker | null>(null)
-  const available = route.demo || online
-  const zoom = route.demo ? 13.9 : 14.8
+  const zoom = 14.8
   useEffect(() => {
     fail(false)
-    if (!available) return
+    if (!online) return
     let view: MapLibre
     let disposed = false
     try {
@@ -72,7 +151,7 @@ export default function MapView(props: Props) {
         container: div.current!,
         center: coords(latest.current.position),
         zoom,
-        ...baseMap(night, !!route.demo),
+        ...baseMap(night, false),
         attributionControl: false,
         interactive: true,
         dragRotate: false,
@@ -85,16 +164,11 @@ export default function MapView(props: Props) {
       return
     }
     current.current = view
+    view.touchZoomRotate.disableRotation()
+    if (latest.current.overview) fitTrip(view, bounds)
     const timer = setTimeout(() => {
       if (!disposed && !view.getSource('atlas')) fail(true)
     }, 15000)
-    const marker = document.createElement('div')
-    marker.className = 'map-car'
-    marker.innerHTML =
-      '<svg width="34" height="34" viewBox="0 0 34 34"><path d="M17 3 29 30 17 25 5 30Z" fill="#239fff" stroke="white" stroke-width="2.5" stroke-linejoin="round"/></svg>'
-    arrow.current = new Marker({ element: marker, rotationAlignment: 'map' })
-      .setLngLat(coords(latest.current.position))
-      .addTo(view)
     view.on('dragstart', () => setFollow(false))
     view.on('error', (error) => {
       if (disposed || 'tile' in error) return
@@ -102,7 +176,10 @@ export default function MapView(props: Props) {
     })
     view.on('webglcontextlost', () => fail(true))
     view.on('webglcontextrestored', () => fail(false))
-    const observer = new ResizeObserver(() => view.resize())
+    const observer = new ResizeObserver(() => {
+      view.resize()
+      if (latest.current.overview) fitTrip(view, bounds)
+    })
     observer.observe(div.current!)
     view.once('load', () => {
       if (disposed) return
@@ -137,17 +214,12 @@ export default function MapView(props: Props) {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': night ? '#48ddff' : '#25c6ff', 'line-width': 5 },
       })
-      const pin = document.createElement('div')
-      pin.className = 'map-destination'
-      new Marker({ element: pin, rotation: -45, offset: [0, -15] })
-        .setLngLat(coords(route.points.at(-1)!))
-        .addTo(view)
       setMap(view)
       setFollow(true)
     })
     let last: Point | undefined
     const refreshContext = () => {
-      if (disposed || route.demo || view.getZoom() < 14 || !view.isStyleLoaded()) return
+      if (disposed || latest.current.overview || view.getZoom() < 14 || !view.isStyleLoaded()) return
       const here = latest.current.position
       const center = view.getCenter()
       if ((last && distance(last, here) < 140) || distance(here, { lon: center.lng, lat: center.lat }) > 200)
@@ -169,13 +241,44 @@ export default function MapView(props: Props) {
       arrow.current = null
       view.remove()
     }
-  }, [route, available, night])
-  useEffect(() => {
-    if (!map || map !== current.current || !arrow.current) return
+  }, [route, bounds, online, night])
+  useLayoutEffect(() => {
+    if (!map || map !== current.current) return
+    map.stop()
     map.resize()
     setFollow(true)
+    if (overview) {
+      fitTrip(map, bounds)
+      const pins = [route.points[0], route.points.at(-1)!].map((point, i) => {
+        const pin = document.createElement('div')
+        pin.className = 'map-endpoint ' + (i ? 'map-end' : 'map-start')
+        pin.textContent = i ? 'B' : 'A'
+        pin.title = i ? route.destination.name : route.origin.name
+        pin.setAttribute('aria-label', pin.textContent + ' · ' + pin.title)
+        return new Marker({ element: pin }).setLngLat(coords(point)).addTo(map)
+      })
+      return () => pins.forEach((pin) => pin.remove())
+    }
+    const marker = document.createElement('div')
+    marker.className = 'map-car'
+    marker.innerHTML =
+      '<svg width="34" height="34" viewBox="0 0 34 34"><path d="M17 3 29 30 17 25 5 30Z" fill="#239fff" stroke="white" stroke-width="2.5" stroke-linejoin="round"/></svg>'
+    const car = new Marker({ element: marker, rotationAlignment: 'map' })
+      .setLngLat(coords(latest.current.position))
+      .addTo(map)
+    arrow.current = car
+    const pin = document.createElement('div')
+    pin.className = 'map-destination'
+    const destination = new Marker({ element: pin, rotation: -45, offset: [0, -15] })
+      .setLngLat(coords(route.points.at(-1)!))
+      .addTo(map)
     map.setZoom(full ? 16 : zoom)
-  }, [map, full, zoom])
+    return () => {
+      car.remove()
+      destination.remove()
+      arrow.current = null
+    }
+  }, [map, route, full, overview, bounds, zoom])
   useEffect(() => {
     if (!map || map !== current.current || !arrow.current) return
     if (hidden && distance(position, { lat: map.getCenter().lat, lon: map.getCenter().lng }) < 65) return
@@ -186,11 +289,10 @@ export default function MapView(props: Props) {
         bearing: north ? 0 : heading,
         padding: { top: full ? 36 : 28, bottom: 0, left: 0, right: 0 },
       })
-  }, [map, follow, position.lat, position.lon, heading, north, full, hidden])
-  function overview() {
+  }, [map, follow, position.lat, position.lon, heading, north, full, hidden, overview])
+  function fit() {
     if (!map) return
-    const bounds = new LngLatBounds()
-    for (const p of route.points) bounds.extend(coords(p))
+    if (overview) return fitTrip(map, bounds, 300)
     setFollow(false)
     map.fitBounds(bounds, {
       padding: {
@@ -203,19 +305,21 @@ export default function MapView(props: Props) {
       duration: 350,
     })
   }
-  const fallback = failed || !available
+  const fallback = failed || !online
   return (
     <div
-      className={'map-shell ' + (full ? 'map-full' : 'mini glass') + (hidden ? ' map-silent' : '')}
+      className={
+        'map-shell ' +
+        (full ? 'map-full' : 'mini glass') +
+        (hidden ? ' map-silent' : '') +
+        (overview ? ' map-overview' : '')
+      }
       aria-hidden={hidden}
     >
       <div className="cartography" ref={div} />
-      {fallback && (
-        <>
-          <Sketch {...props} />
-          <span className="map-failed">Route only</span>
-        </>
-      )}
+      {overview && (fallback || !map) && <RouteOutline route={route} bounds={bounds} />}
+      {!overview && fallback && <Sketch {...props} />}
+      {fallback && <span className="map-failed">Route only</span>}
       {!full && (
         <button className="enlarge" aria-label="Expand map" onClick={props.expand}>
           <Expand size={16} />
@@ -228,19 +332,21 @@ export default function MapView(props: Props) {
       )}
       {full && map && !fallback && (
         <div className="map-tools glass">
-          <button aria-label="Fit whole route" onClick={overview}>
+          <button aria-label="Fit whole route" title="Fit whole route" onClick={fit}>
             <RouteIcon />
           </button>
-          <button
-            aria-label="Follow location"
-            onClick={() => {
-              map.stop()
-              map.jumpTo({ center: coords(position), zoom: 16, bearing: north ? 0 : heading })
-              setFollow(true)
-            }}
-          >
-            <LocateFixed />
-          </button>
+          {!overview && (
+            <button
+              aria-label="Follow location"
+              onClick={() => {
+                map.stop()
+                map.jumpTo({ center: coords(position), zoom: 16, bearing: north ? 0 : heading })
+                setFollow(true)
+              }}
+            >
+              <LocateFixed />
+            </button>
+          )}
         </div>
       )}
       <button className="credits" aria-label="Map credits" onClick={props.credits}>

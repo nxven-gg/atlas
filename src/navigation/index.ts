@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { guidance, Navigator, type NavigationOptions } from './engine'
 
-export { demoRoute } from './demo'
 export { bearing, distance, sampleRoute } from './geo'
 export { locate, type Fix, type GpsState } from './geolocation'
 export { calculateRoute, searchPlaces } from './providers'
@@ -15,12 +14,7 @@ export function useNavigation(options: NavigationOptions) {
   useEffect(() => engine.dispose, [engine])
   const state = useSyncExternalStore(engine.subscribe, engine.snapshot)
   return {
-    ...guidance(state),
     preview: engine.preview,
-    start: engine.start,
-    stop: engine.stop,
-    pause: engine.pause,
-    resume: engine.resume,
-    setRate: engine.setRate,
+    active: state ? { ...guidance(state), start: engine.start, stop: engine.stop } : null,
   }
 }

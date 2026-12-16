@@ -8,7 +8,7 @@ export const nightStyleURL = import.meta.env.VITE_MAP_STYLE || 'https://tiles.op
 const asPoint = ([lon, lat]: number[]): Point => ({ lat, lon })
 
 export function enrich(route: Route, map: MapLibre, at: Point): Route {
-  if (route.demo || !map.getSource('openmaptiles')) return route
+  if (!map.getSource('openmaptiles')) return route
   const roads: Road[] = [],
     buildings: Building[] = [],
     segments: RoadSegment[] = []

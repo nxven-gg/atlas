@@ -1,0 +1,246 @@
+.quick-plan {
+  background: var(--well);
+  padding: 0 12px;
+  border-radius: 18px;
+}
+.quick-plan button {
+  min-height: 47px;
+  width: 100%;
+  gap: 9px;
+  font-size: 15px;
+  text-align: left;
+}
+.quick-plan button + button {
+  border-top: 1px solid var(--line);
+}
+.quick-plan b,
+.point-name b {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background: #105bde;
+  color: white;
+  border-radius: 50%;
+  font: 800 12px Inter;
+}
+.quick-plan .choose-end b,
+.point-name + .point-name b {
+  background: #d61f53;
+}
+.quick-plan span,
+.from-to {
+  color: var(--sub);
+  font-size: 13px;
+  width: 34px;
+  font-weight: 600;
+}
+.quick-plan strong {
+  flex: 1;
+  letter-spacing: -0.025em;
+  font-family: Manrope;
+}
+.quick-plan svg,
+.route-heading strong {
+  color: var(--accent);
+}
+.quick-plan button:hover strong {
+  color: var(--accent);
+}
+.drive .place {
+  gap: 6px;
+  padding-left: 10px;
+}
+.route-sheet {
+  position: absolute;
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(540px, calc(100% - var(--inset) - var(--right)));
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 75px);
+  overflow: auto;
+  border-radius: 24px;
+  padding: 14px 18px 9px;
+  box-shadow: 0 6px 26px #11295733;
+}
+.route-heading,
+.route-choices,
+.point-name,
+.route-sheet button,
+.endpoints {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.route-heading {
+  font-weight: 600;
+  color: var(--sub);
+}
+.route-heading strong {
+  font: 800 24px Manrope;
+  letter-spacing: -0.04em;
+}
+.route-heading button {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--accent);
+  gap: 6px;
+  min-height: 34px;
+}
+.endpoints {
+  margin: 9px 0 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.point-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.025em;
+}
+.point-name span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.route-sheet p {
+  font-size: 14px;
+  line-height: 1.35;
+  margin: 9px 0 14px;
+  color: var(--sub);
+}
+.route-choices button {
+  justify-content: center;
+  padding: 5px 9px;
+  gap: 7px;
+  flex: 1;
+  min-height: 46px;
+}
+.route-choices button:first-child {
+  background: var(--well);
+  color: var(--accent);
+  border-radius: 16px;
+}
+.attribution {
+  color: var(--sub);
+  font-size: 11px;
+  text-align: center;
+  margin-top: 9px;
+}
+.attribution a {
+  margin-left: 6px;
+  color: var(--accent);
+}
+.map-overview .map-endpoint {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #105bde;
+  color: #fff;
+  width: 36px;
+  height: 36px;
+  border: 3px solid white;
+  box-shadow: 0 2px 7px #09294447;
+  font: 800 17px Manrope;
+}
+.map-overview .map-end {
+  background: #d61f53;
+}
+.route-view .map-overview .map-tools {
+  left: auto;
+  right: var(--right);
+  top: calc(var(--top) + 80px);
+  transform: none;
+}
+.route-view .map-overview .credits {
+  bottom: auto;
+  right: auto;
+  top: calc(var(--top) + 66px);
+  left: var(--inset);
+  height: 23px;
+  z-index: 1;
+  border-radius: 12px;
+  padding: 0 9px;
+  background: var(--surface);
+  color: var(--sub);
+  font-size: 11px;
+  box-shadow: var(--elevation);
+}
+.route-view .map-overview .map-failed {
+  top: calc(var(--top) + 12px);
+  bottom: auto;
+  left: calc(var(--inset) + 60px);
+  right: auto;
+  transform: none;
+}
+.map-overview .outline {
+  pointer-events: none;
+  background: var(--well);
+}
+@media (max-width: 799px) and (orientation: portrait) {
+  .drive.home-view .home-map-buttons {
+    bottom: calc(var(--bottom) + min(44dvh, 250px) + 10px);
+  }
+  .drive.home-view:has(.home-recent) .home-map-buttons {
+    bottom: calc(var(--bottom) + min(44dvh, 290px) + 10px);
+  }
+  .drive.home-view:has(.pin-hint) .home-map-buttons {
+    bottom: calc(var(--bottom) + 88px);
+  }
+  .route-sheet {
+    padding: 12px 14px 10px;
+  }
+  .quick-plan button {
+    min-height: 44px;
+  }
+}
+@media (min-width: 850px), (max-height: 520px) {
+  .endpoints {
+    flex-direction: row;
+    gap: 16px;
+  }
+  .point-name {
+    flex: 1;
+  }
+}
+@media (max-width: 374px) {
+  .quick-plan button,
+  .route-sheet button,
+  .route-sheet .primary {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .route-sheet {
+    padding: 10px;
+  }
+  .route-heading strong {
+    font-size: 20px;
+  }
+}
+@media (max-height: 520px) {
+  .route-view .route-sheet {
+    padding: 8px 14px;
+    max-height: 45dvh;
+  }
+  .route-heading strong {
+    font-size: 18px;
+  }
+  .route-heading button {
+    min-height: 22px;
+  }
+  .endpoints {
+    margin: 4px 0 6px;
+  }
+  .route-choices button,
+  .route-choices .primary {
+    min-height: 36px;
+  }
+  .attribution {
+    margin-top: 4px;
+  }
+  .quick-plan button {
+    min-height: 36px;
+  }
+}

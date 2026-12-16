@@ -1,5 +1,5 @@
 export type Point = { lat: number; lon: number }
-export type Place = Point & { name: string; detail?: string }
+export type Place = Point & { name: string; detail?: string; device?: boolean }
 export type VoiceEvent =
   | 'left'
   | 'right'
@@ -59,7 +59,6 @@ export type Route = {
   origin: Place
   startRoad?: string
   destination: Place
-  demo: boolean
   roads?: Road[]
   segments?: RoadSegment[]
   buildings?: Building[]

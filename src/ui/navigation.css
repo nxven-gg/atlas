@@ -379,10 +379,6 @@
 .badge.live i {
   background: #12b678;
 }
-.badge.simulation i,
-.badge.paused i {
-  background: #f98a15;
-}
 .hud .back-home {
   width: 52px;
   height: 52px;

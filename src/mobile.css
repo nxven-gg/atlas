@@ -680,7 +680,7 @@
   grid-column: 1/-1;
 }
 @media (max-width: 395px) {
-  .brand:has(.simulation, .live) .wordmark {
+  .brand:has(.live) .wordmark {
     display: none;
   }
   .hud .search {

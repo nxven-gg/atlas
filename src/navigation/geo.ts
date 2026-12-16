@@ -71,32 +71,46 @@ export function sampleRoute(route: Route, meters: number): Point {
   }
 }
 
-// Context tiles may require hundreds of matches per update. Bound groups
-// of consecutive edges once, then skip distant parts of long journeys.
-type Bounds = { start: number; end: number; west: number; east: number; south: number; north: number }
-const indexes = new WeakMap<Point[], Bounds[]>()
+// One map update can match hundreds of nearby roads against a long journey.
+// Index contiguous edges once, then descend into the nearest bounds first.
+type Bounds = {
+  start: number
+  end: number
+  west: number
+  east: number
+  south: number
+  north: number
+  children?: [Bounds, Bounds]
+}
+const indexes = new WeakMap<Point[], Bounds>()
 
-function groups(points: Point[]) {
-  const cached = indexes.get(points)
-  if (cached) return cached
-  const bounds: Bounds[] = []
-  for (let start = 0; start + 1 < points.length; start += 128) {
-    const end = Math.min(start + 128, points.length - 1)
-    let west = 180,
-      east = -180,
-      south = 90,
-      north = -90
-    for (let i = start; i <= end; i++) {
-      const point = points[i]
-      west = Math.min(west, point.lon)
-      east = Math.max(east, point.lon)
-      south = Math.min(south, point.lat)
-      north = Math.max(north, point.lat)
+function bounds(points: Point[], start: number, end: number): Bounds {
+  if (end - start > 32) {
+    const mid = (start + end) >>> 1
+    const left = bounds(points, start, mid)
+    const right = bounds(points, mid, end)
+    return {
+      start,
+      end,
+      west: Math.min(left.west, right.west),
+      east: Math.max(left.east, right.east),
+      south: Math.min(left.south, right.south),
+      north: Math.max(left.north, right.north),
+      children: [left, right],
     }
-    bounds.push({ start, end, west, east, south, north })
   }
-  indexes.set(points, bounds)
-  return bounds
+  let west = 180,
+    east = -180,
+    south = 90,
+    north = -90
+  for (let i = start; i <= end; i++) {
+    const point = points[i]
+    west = Math.min(west, point.lon)
+    east = Math.max(east, point.lon)
+    south = Math.min(south, point.lat)
+    north = Math.max(north, point.lat)
+  }
+  return { start, end, west, east, south, north }
 }
 
 export function matchPosition(route: Route, fix: Point, previous?: number, heading?: number) {
@@ -105,17 +119,32 @@ export function matchPosition(route: Route, fix: Point, previous?: number, headi
   let best = Infinity
   let progress = 0
   let offset = Infinity
-  const candidates = groups(route.points)
-    .map((group) => {
-      const { west, east, south, north } = group
-      const dx =
-        east - west > 180 ? 0 : Math.max(0, Math.abs(wrap(fix.lon - (west + east) / 2)) - (east - west) / 2)
-      const dy = Math.max(0, fix.lat - north, south - fix.lat)
-      return { group, minimum: Math.hypot(dx * scaleX, dy * METERS_PER_DEGREE) }
-    })
-    .sort((a, b) => a.minimum - b.minimum)
-  for (const { group, minimum } of candidates) {
-    if (minimum > best) break
+  let root = indexes.get(route.points)
+  if (!root) {
+    root = bounds(route.points, 0, route.points.length - 1)
+    indexes.set(route.points, root)
+  }
+  function minimum({ west, east, south, north }: Bounds) {
+    const dx =
+      east - west > 180 ? 0 : Math.max(0, Math.abs(wrap(fix.lon - (west + east) / 2)) - (east - west) / 2)
+    const dy = Math.max(0, fix.lat - north, south - fix.lat)
+    return Math.hypot(dx * scaleX, dy * METERS_PER_DEGREE)
+  }
+  function visit(group: Bounds, lower: number) {
+    if (lower > best) return
+    if (group.children) {
+      const [left, right] = group.children
+      const a = minimum(left)
+      const b = minimum(right)
+      if (a <= b) {
+        visit(left, a)
+        visit(right, b)
+      } else {
+        visit(right, b)
+        visit(left, a)
+      }
+      return
+    }
     let nextX = wrap(route.points[group.start].lon - fix.lon) * scaleX
     let nextY = (route.points[group.start].lat - fix.lat) * METERS_PER_DEGREE
     for (let index = group.start + 1; index <= group.end; index++) {
@@ -143,5 +172,6 @@ export function matchPosition(route: Route, fix: Point, previous?: number, headi
       }
     }
   }
+  visit(root, 0)
   return { progress, offset }
 }

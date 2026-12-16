@@ -191,6 +191,5 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
     seconds,
     maneuvers: steps,
     segments,
-    demo: false,
   }
 }
