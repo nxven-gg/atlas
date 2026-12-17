@@ -19,8 +19,8 @@ function writeLocation(point: RouteLocation, location: PbfWriter) {
     point,
   )
   if (point.heading !== undefined && Number.isFinite(point.heading)) {
-    location.writeVarintField(3, Math.round(((point.heading % 360) + 360) % 360))
-    location.writeVarintField(14, 55) // heading_tolerance (degrees)
+    location.writeVarintField(3, Math.round(((point.heading % 360) + 360) % 360) % 360)
+    location.writeVarintField(14, 45) // heading_tolerance (degrees)
   }
 }
 
@@ -117,8 +117,8 @@ function turnLane(lane: PbfReader): RawLane {
     if (tag === 2) state = lane.readVarint()
     if (tag === 3) active = lane.readVarint()
   }
-  if (state === 2) return { directions, active }
-  if (state === 1) return { directions, valid: active }
+  if (state === 2) return { directions, active: active || directions }
+  if (state === 1) return { directions, valid: active || directions }
   return { directions }
 }
 
@@ -178,7 +178,7 @@ function roadSections(edges: Edge[], distances: number[]) {
     const end = distances[edge.end]
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue
     const { name, tunnel, bridge, toll, speedLimit } = edge
-    const lanes = edge.arrows.length > 1 ? edge.arrows.length : edge.lanes
+    const lanes = edge.lanes ?? (edge.arrows.length || undefined)
     const previous = segments.at(-1)
     if (
       previous &&
@@ -198,22 +198,50 @@ function roadSections(edges: Edge[], distances: number[]) {
   return segments
 }
 
+// One approach can be split into short graph edges at driveways. Only paint
+// confirmed markings. Preview the upcoming choice on the same continuous road.
+export function laneApproach(edges: Edge[], index: number, signals: Set<number>) {
+  const approach = edges[index]
+  let first = index
+  let marked = index
+  const matches = (edge: Edge) => edge.arrows.length === approach.arrows.length &&
+    edge.arrows.every((lane, i) => {
+      const other = approach.arrows[i]
+      return lane.directions === other.directions && lane.active === other.active && lane.valid === other.valid
+    })
+  while (first > 0) {
+    const previous = edges[first-1]
+    if (previous.end !== edges[first].start || signals.has(previous.end) ||
+        previous.name !== approach.name || previous.lanes !== approach.lanes ||
+        previous.tunnel !== approach.tunnel || previous.bridge !== approach.bridge) break
+    if (previous.arrows.length) {
+      if (!matches(previous)) break
+      if (first === marked) marked--
+    } else if (!approach.name || !approach.lanes) break
+    first--
+  }
+  return { laneStartIndex: edges[marked].start, lanePreviewIndex: edges[first].start }
+}
+
 function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destination: Place): Route {
   const edges: Edge[] = []
   const maneuvers: Direction[] = []
   const admins: string[] = []
   const visited = new Set<number>()
+  const signalIndices = new Set<number>()
   let shape = ''
   let time = 0
   let part
   while ((part = trip.nextField())) {
     if (part === 6) {
       const node = message(trip)
+      const incoming = edges.at(-1)
       let index = 0
       let key
       while ((key = node.nextField())) {
         if (key === 1) edges.push(readEdge(message(node)))
         if (key === 3) index = node.readVarint()
+        if (key === 21 && node.readBoolean() && incoming) signalIndices.add(incoming.end)
       }
       visited.add(index)
     }
@@ -233,8 +261,10 @@ function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destin
   if (!edges.length || !maneuvers.length) throw new Error('Missing road segments')
   for (const step of maneuvers) {
     const approach = edges[step.firstEdge - 1]
-    if (approach?.end === step.begin_shape_index && approach.arrows.length > 1) {
+    if (approach?.end === step.begin_shape_index && approach.arrows.length &&
+        (!approach.lanes || approach.lanes === approach.arrows.length)) {
       step.lanes = approach.arrows
+      Object.assign(step, laneApproach(edges, step.firstEdge - 1, signalIndices))
     }
   }
   const hasToll = edges.some((edge) => edge.toll)
@@ -242,6 +272,7 @@ function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destin
   // Resolve the leg's per-node admin indices once the full admin table is available.
   route.countries = [...new Set(Array.from(visited, (index) => admins[index]).filter(Boolean))]
   route.crossesBorder = edges.some((edge) => edge.crossesBorder)
+  route.signals = Array.from(signalIndices, i => route.distances[i]).filter(Number.isFinite)
   const sections = roadSections(edges, route.distances)
   if (sections.length) route.segments = sections
   route.hasToll = hasToll

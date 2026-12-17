@@ -418,3 +418,21 @@
 .api-key-box {
   margin-top: 4px;
 }
+.search-sources, .google-actions {
+  margin: 10px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.search-sources .segments { flex: 1; min-width: 205px }
+.search-sources .segments button, .chip-action { min-height: 42px }
+.google-actions { justify-content: space-between }
+.google-actions button { min-height: 44px }
+.google-results :is(gmp-place-search, gmp-place-details) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+.google-results gmp-place-search { height: min(55dvh, 490px) }
+.drive .place-result .hours { color: var(--accent); white-space: normal }

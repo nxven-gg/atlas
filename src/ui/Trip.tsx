@@ -4,6 +4,8 @@ import type { Drive } from './Guidance'
 import type { Place, Route } from '../types'
 import { calculateRoutes, distance, formatRM } from '../navigation'
 import { formatDistance, duration, type Settings } from '../storage'
+import { malaysiaTime } from '../time'
+import { SaveRoute } from './Offline'
 
 function Endpoint({ place, label }: { place: Place; label: 'A' | 'B' }) {
   return (
@@ -139,6 +141,7 @@ export function Overview({
         <Endpoint place={origin} label="A" />
         <Endpoint place={destination} label="B" />
       </div>
+      {!waiting && <SaveRoute route={nav.route} />}
       {note && <p role="status">{note}</p>}
       <div className="route-choices">
         <button onClick={details}>
@@ -149,7 +152,7 @@ export function Overview({
             <Navigation size={18} fill="currentColor" />
             Start GPS
           </button>
-        ) : far ? (
+        ) : far && navigator.onLine ? (
           <button className="primary" onClick={fromHere} disabled={!!request}>
             <LocateFixed size={18} />
             {request ? 'Routing…' : 'Start from my location'}
@@ -166,6 +169,7 @@ export function Overview({
 
 export function Trip({
   nav,
+  now,
   unit,
   stop,
   details,
@@ -173,17 +177,10 @@ export function Trip({
   nav: Drive
   unit: Settings['distanceUnit']
   stop: () => void
+  now: number
   details: () => void
 }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 10000)
-    return () => clearInterval(tick)
-  }, [])
-  const arrival = new Date(now + nav.seconds * 1000).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const arrival = nav.offRoute ? '–' : malaysiaTime(now + nav.seconds * 1000)
   return (
     <div className={'trip glass ' + nav.mode}>
       <button className="stats" onClick={details} aria-label={'Trip to ' + nav.route.destination.name}>
@@ -191,10 +188,10 @@ export function Trip({
           <strong>{arrival}</strong>Arrival
         </span>
         <span>
-          <strong>{duration(nav.seconds)}</strong>Time
+          <strong>{nav.offRoute ? '–' : duration(nav.seconds)}</strong>Time
         </span>
         <span>
-          <strong>{formatDistance(nav.remaining, unit)}</strong>Distance
+          <strong>{nav.offRoute ? '–' : formatDistance(nav.remaining, unit)}</strong>Distance
         </span>
       </button>
       <div className="actions">

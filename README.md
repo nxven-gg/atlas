@@ -2,9 +2,11 @@
 
 [Plan a drive](https://nxven-gg.github.io/atlas/?directions) between two places in Malaysia. Search, enter coordinates or choose a point on the map. The installable web app provides directions without GPS and live guidance with location access. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
 
-[Route map](docs/route.png) | [Phone preview](docs/mobile.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
+[Route map](docs/route.png) | [Phone preview](docs/mobile.png) · [Traffic lights](docs/traffic-lights.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
 ![Lane guidance on a calculated Kuala Lumpur route, tested using simulated GPS](docs/desktop.png)
+
+The driving previews use simulated GPS on a Kuala Lumpur route with a simplified map style.
 
 ## Run locally
 
@@ -30,24 +32,34 @@ Open the preview URL in a browser. Serve the files over HTTP on localhost or HTT
 
 ## Find a shop in Malaysia
 
-ATLAS combines Photon search with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 listings. Try a shop name with its town. At street zoom, tap a business label to select it. Listings can be missing, outdated or approximate.
+Type a name or a category such as **petrol**, **farmasi** or **coffee**. Atlas combines Photon with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 Malaysian listings. Suggestions are sorted by straight-line distance from GPS, then by the selected start or map centre when GPS is unavailable. Choose **Nearest to me** to get a fresh location. Tap the search icon or press Enter to include extra OpenStreetMap listings and their recorded opening hours when available.
 
-If a shop is missing, type its name, select **Drop a pin for this place**, and tap the entrance. Star the destination to find it again. You can also paste latitude and longitude or a full map link containing pin coordinates. Short links need to be opened separately to obtain the coordinates.
+For in-app Google listings, add a website-restricted browser key under **Settings → Google Maps places**. Enable Maps JavaScript API and [Places UI Kit](https://developers.google.com/maps/documentation/javascript/places-ui-kit/overview) for that key. Google may charge for requests. Enter a name, select **Google Maps**, then select a result to view its photos and hours when available. Choose **Use this place** to route to its pin. Atlas uses your query as the label. Without a key, the Google Maps link opens a search in a separate tab.
+
+For unlisted businesses, choose **Drop a pin for this place** and tap the entrance. Coordinates, full map links with a pin and shared names also work. Short links without a name or coordinates cannot be resolved locally. Check the selected location before driving.
 
 The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road between them. Cross-border routes, including routes via Brunei, are unavailable. GPS guidance pauses outside the service area.
 
 ## Plan a drive
 
 1. Open **From** to choose your starting point, or tap **Use my location**. Choosing a starting point manually works without GPS. Select a search result for each field, enter a coordinate pair like `3.1343, 101.6864`, or tap **Choose start on map** or **Choose destination on map**. Use the arrows to swap places.
-2. Select **Get directions** to see the full route, travel time and distance. **Directions** lists every turn. **Edit route** keeps both endpoints available for changes.
+2. Select **Show routes & tolls** to see the full route, travel time and distance. **Directions** lists every turn. **Edit** keeps both endpoints available for changes.
 3. **Start GPS** uses the device position. If you are away from your chosen start, the route stays fixed until you join the road at A. **Start from my location** explicitly replaces A with your current position and recalculates to B.
 4. Active GPS navigation shows 3D guidance, requests a screen wake lock on supported devices and recalculates after departures from the route. Tap the turn card for directions or expand the minimap to fit the route. **End** returns to the home map.
 
-The blue ribbon follows the route. Cyan tiles highlight recommended lanes, white arrows show other valid options, and grey arrows show the remaining directions. Lane count and turn arrows depend on coverage. The vehicle illustrates the route through the lanes. GPS cannot determine the exact lane you occupy. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
+The coloured ribbon follows the route. Cyan tiles show recommended lanes, white arrows indicate other valid choices and grey arrows show other markings. An unmarked approach has no lane recommendation. GPS cannot determine the exact lane occupied. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
+
+## Save a route for offline use
+
+1. Open the production build online and let the service worker finish installing. Preview a route and choose **Save offline**. You can also save from **Route details** while navigating.
+2. Open **Saved → Offline routes**, select the trip and tap **Start GPS**. Manually planned starts still wait for you to join the road near A. The route line, 3D road, turns, mapped signals and mapped lane guidance use data stored on this device.
+3. Use the trash button and confirm **Delete** to remove a drive. Browser storage can be evicted. Recheck your trip online after road changes.
+
+Without data, the minimap shows a route outline. New routes, recalculation, remote map tiles and live place searches need internet. Speech availability depends on installed voices. Keep Atlas in the foreground.
 
 ## Personalize the drive
 
-- **Themes** includes Realistic, Cinematic, Cyberpunk, Voxel and Low Poly with day and night previews. Theme changes preserve the route and progress.
+- **Themes** includes Realistic, Cinematic, Cyberpunk, Voxel and Clean Minimal with day and night previews. The clock and arrival time use Malaysia time. **Auto** follows local sunrise and sunset, using Kuala Lumpur until GPS is available. **Day** and **Night** persist as manual overrides. Theme changes preserve the route and progress.
 - **Camera** gives you Follow, Overhead, pitch, distance, rotation and reset. **Vehicle** switches between the sport coupe and SUV with preset or custom paint.
 - **Settings** includes navigation volume, voice preset, speed and distance units, GPS accuracy, minimap orientation and visibility, and preferences for highways and tolls. Plan a new route to apply cost preferences.
 - **Settings → Voice studio** lets you upload, preview and trim a recording, choose one of 13 guidance events and assign the clip. Build, select, rename and delete presets. Use **Export** to back up a pack and **Import** to restore it. Unassigned events use browser speech when available.
@@ -63,7 +75,7 @@ Visit the deployed HTTPS URL with a trailing slash. Allow the first online load 
 - On iPhone, open in Safari, tap **Share → Add to Home Screen** and confirm.
 - On Android or desktop, use **Settings → Install ATLAS** when the browser offers installation, or the install option in Chrome or Edge.
 
-ATLAS caches the app shell and theme previews. Remote tiles, search, new routes and recalculation need a connection. A calculated route remains visible as an outline when tiles are unavailable. The [direct planner link](https://nxven-gg.github.io/atlas/?directions) also checks for updates on older installations.
+ATLAS caches the app shell and theme previews. Save a trip before disconnecting to reopen it offline. The [direct planner link](https://nxven-gg.github.io/atlas/?directions) also checks for updates on older installations.
 
 ## Deploy to GitHub Pages
 
@@ -84,13 +96,14 @@ python -m pip install playwright
 python -m playwright install chromium webkit
 python tests/drive.py http://127.0.0.1:4174/ATLAS/
 python tests/voice.py http://127.0.0.1:4174/ATLAS/
+python tests/places.py http://127.0.0.1:4174/ATLAS/
 ```
 
 The drive test checks six viewport sizes, the smallest active header, place saving, manual endpoints, controls, theme continuity, camera, vehicle persistence, the 2D map, subdirectory paths, installation assets, offline reload, failed offline search and simulated arrival. Voice tests cover trim timing, playback, presets, pack import and export, rejected files and the unavailable Web Audio state. The separate `npm test` suite uses deterministic fixtures for route decoding, lane flags, GPS, rerouting, throttling and cancellation.
 
 ## Scope and field checks
 
-The live route uses Valhalla geometry projected into local metres. Nearby roads and building footprints come from compatible map tiles as they load. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
+The live route uses Valhalla geometry projected into local metres. Nearby roads come from compatible map tiles as they load. The driving scene and 2D views omit buildings. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
 
 Keep the app in the foreground during GPS testing. Location accuracy, background suspension, device audio policy, MP4 decoding and WebGL performance vary by phone. Before relying on guidance, validate position matching and rerouting on parallel roads, elevated junctions and tunnel approaches, measure heat and battery use, and test installation, speech and audio on physical iOS and Android devices. Use a passenger or controlled test environment for road trials.
 

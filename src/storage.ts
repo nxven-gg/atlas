@@ -10,6 +10,7 @@ export interface Settings {
   preferences: RoutePreferences
   highAccuracy: boolean
   night: boolean
+  autoLight: boolean
   speedUnit: 'km/h' | 'mph'
   distanceUnit: 'km' | 'mi'
   volume: number
@@ -31,19 +32,20 @@ const defaults: Settings = {
   preferences: { avoidHighways: false, avoidTolls: false },
   highAccuracy: true,
   night: false,
+  autoLight: true,
   speedUnit: 'km/h',
   distanceUnit: 'km',
   volume: 0.85,
   muted: false,
   voiceId: 'default',
   map: true,
-  north: true,
+  north: false,
   recents: [],
   saved: [],
   appearanceVersion: 2,
 }
 let connection: Promise<IDBDatabase> | undefined
-function database() {
+export function database() {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('atlas-preferences', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('app')

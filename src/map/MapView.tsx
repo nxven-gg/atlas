@@ -3,7 +3,9 @@ import { Map as MapLibre, Marker, LngLatBounds, MercatorCoordinate } from 'mapli
 import { baseMap, coords } from './base'
 import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
-import { distance } from '../navigation'
+import { distance, sampleRoute } from '../navigation'
+import type { Motion } from '../navigation/motion'
+import { useProgress } from '../navigation/useProgress'
 import { enrich } from './context'
 import { malaysiaCamera, showCoverage } from './places'
 
@@ -15,6 +17,7 @@ interface Props {
   routes?: Route[]
   onSelectRoute?: (route: Route) => void
   position: Point
+  motion: Motion
   heading: number
   full: boolean
   north: boolean
@@ -114,32 +117,30 @@ function RouteOutline({
   )
 }
 
-function Sketch({ position, route, heading, north }: Props) {
+function Sketch({ position, route, heading, north, full, motion }: Props) {
   const latScale = 111195
   const scale = Math.cos((position.lat * Math.PI) / 180)
   const point = (p: Point) =>
     [(p.lon - position.lon) * scale * latScale, (position.lat - p.lat) * latScale].join(',')
+  const index = Math.floor(motion.progress / 500)
+  const local = useMemo(() => {
+    const start = route.distances.findIndex(d => d >= index * 500 - 1200)
+    const end = route.distances.findIndex(d => d > index * 500 + 1700)
+    return route.points.slice(Math.max(0, start-1), end < 0 ? undefined : end+1)
+  }, [route, index])
+  const points = local.map(point).join(' ')
   return (
-    <svg className="sketch" viewBox="-340 -425 680 680">
-      <g transform={'rotate(' + (north ? 0 : -heading) + ')'}>
-        {route.roads?.map((road, i) => (
-          <polyline
-            key={i}
-            points={road.points.map(point).join(' ')}
-            fill="none"
-            stroke="#536880"
-            strokeWidth="10"
-          />
+    <svg className="sketch" viewBox={full ? '-400 -480 800 800' : '-340 -135 680 215'}
+      preserveAspectRatio={full ? 'xMidYMid meet' : 'xMidYMid slice'} strokeLinejoin="round" strokeLinecap="round">
+      <g transform={'rotate(' + (north ? 0 : -heading) + ')'} fill="none">
+        <polyline points={points} stroke="#081937" strokeWidth="19" />
+        <polyline points={points} stroke="#19caff" strokeWidth="11" />
+        {route.signals?.filter(at => Math.abs(at-motion.progress) < 550).map(at => (
+          <circle key={at} transform={'translate('+point(sampleRoute(route,at))+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
         ))}
-        <polyline points={route.points.map(point).join(' ')} fill="none" stroke="#239aff" strokeWidth="16" />
       </g>
-      <path
-        d="M0 -30L23 23L0 14L-23 23Z"
-        fill="#067aff"
-        stroke="white"
-        strokeWidth={6}
-        transform={'rotate(' + (north ? heading : 0) + ')'}
-      />
+      <path d="M0 -28L21 21L0 13L-21 21Z" fill="#067aff" stroke="white" strokeWidth={5}
+        transform={'rotate(' + (north ? heading : 0) + ')'}/>
     </svg>
   )
 }
@@ -168,7 +169,9 @@ function altsGeoJson(route: Route, routes?: Route[], overview?: boolean) {
 }
 
 export default function MapView(props: Props) {
-  const { route, routes, position, heading, overview = false, north, online, night = false } = props
+  const { route, routes, motion, heading, overview = false, north, online, night = false } = props
+  const progress = useProgress(motion)
+  const position = motion.fixTimestamp && !overview ? sampleRoute(route, progress) : props.position
   const full = props.full || overview
   const hidden = !!props.hidden && !overview
   const bounds = useMemo(() => {
@@ -180,7 +183,7 @@ export default function MapView(props: Props) {
     return box
   }, [route, routes, overview])
   const latest = useRef(props)
-  latest.current = props
+  latest.current = { ...props, position }
   const latestBounds = useRef(bounds)
   latestBounds.current = bounds
   const div = useRef<HTMLDivElement>(null)
@@ -189,7 +192,7 @@ export default function MapView(props: Props) {
   const [failed, fail] = useState(false)
   const [follow, setFollow] = useState(true)
   const arrow = useRef<Marker | null>(null)
-  const zoom = 14.8
+  const zoom = 15.35
   useEffect(() => {
     fail(false)
     if (!online) return
@@ -362,10 +365,15 @@ export default function MapView(props: Props) {
     marker.className = 'map-car'
     marker.innerHTML =
       '<svg width="34" height="34" viewBox="0 0 34 34"><path d="M17 3 29 30 17 25 5 30Z" fill="#239fff" stroke="white" stroke-width="2.5" stroke-linejoin="round"/></svg>'
-    const car = new Marker({ element: marker, rotationAlignment: 'map' })
+    const car = new Marker({ element: marker, rotationAlignment: 'viewport' })
       .setLngLat(coords(latest.current.position))
       .addTo(map)
     arrow.current = car
+    const rotate = () => {
+      car.setRotation(latest.current.heading - map.getBearing())
+    }
+    map.on('rotate', rotate)
+    rotate()
     const pin = document.createElement('div')
     pin.className = 'map-destination'
     const destination = new Marker({ element: pin, rotation: -45, offset: [0, -15] })
@@ -373,6 +381,7 @@ export default function MapView(props: Props) {
       .addTo(map)
     map.setZoom(full ? 16 : zoom)
     return () => {
+      map.off('rotate', rotate)
       car.remove()
       destination.remove()
       arrow.current = null
@@ -381,14 +390,27 @@ export default function MapView(props: Props) {
   useEffect(() => {
     if (!map || map !== current.current || !arrow.current) return
     if (hidden && distance(position, { lat: map.getCenter().lat, lon: map.getCenter().lng }) < 65) return
-    arrow.current.setLngLat(coords(position)).setRotation(heading)
+    arrow.current.setLngLat(coords(position)).setRotation(heading - map.getBearing())
     if (follow)
       map.jumpTo({
         center: coords(position),
         bearing: north ? 0 : heading,
-        padding: { top: full ? 36 : 28, bottom: 0, left: 0, right: 0 },
+        padding: { top: full ? 36 : north ? 0 : 22, bottom: 0, left: 0, right: 0 },
       })
   }, [map, follow, position.lat, position.lon, heading, north, full, hidden, overview])
+  // Only instantiate signals in the local window, even on long trips.
+  const bucket = Math.floor(progress / 200)
+  useEffect(() => {
+    if (!map || map !== current.current || overview || hidden) return
+    const signals = route.signals?.filter(at => at >= bucket*200-400 && at <= bucket*200+600)
+    const markers = signals?.map(at => {
+      const element = document.createElement('div')
+      element.className = 'signal-pin'
+      element.title = 'Mapped traffic lights'
+      return new Marker({ element }).setLngLat(coords(sampleRoute(route, at))).addTo(map)
+    })
+    return () => markers?.forEach(marker => marker.remove())
+  }, [map, route, overview, hidden, bucket])
   function fit() {
     if (!map) return
     if (overview) return fitTrip(map, bounds, 300)
@@ -419,7 +441,7 @@ export default function MapView(props: Props) {
     >
       <div className="cartography" ref={div} />
       {overview && (fallback || !map) && <RouteOutline route={route} routes={routes} bounds={bounds} />}
-      {!overview && fallback && <Sketch {...props} />}
+      {!overview && (fallback || !map) && <Sketch {...props} position={position} />}
       {fallback && <span className="map-failed">Route only</span>}
       {!full && (
         <button className="enlarge" aria-label="Expand map" onClick={props.expand}>

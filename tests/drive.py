@@ -49,18 +49,20 @@ def check_drive(page, url):
     page.get_by_label("From", exact=True).fill("3.149951, 101.713449")
     page.get_by_label("From", exact=True).press("Enter")
     page.locator(".results .row").first.click()
-    expect(button("Get directions")).to_be_enabled()
+    expect(button("Show routes & tolls")).to_be_enabled()
     button("Swap places").click()
     expect(page.get_by_label("To",exact=True)).to_have_value("3.149951, 101.713449")
     button("Save 3.149951, 101.713449").click()
-    button("Get directions").click()
+    button("Show routes & tolls").click()
     expect(page.locator(".route-sheet")).to_contain_text("3.14994, 101.713133")
     expect(page.locator(".route-sheet")).to_contain_text("3.149951, 101.713449")
     expect(page.locator(".map-endpoint")).to_have_count(2)
+    button("Save offline").click()
+    expect(button("Saved offline")).to_be_visible()
     button("Directions").click()
     expect(page.locator(".step")).to_have_count(2)
     button("Close").click()
-    button("Edit route").click()
+    button("Edit").click()
     expect(page.get_by_label("From", exact=True)).to_have_value("3.14994, 101.713133")
     button("Close").click()
     page.context.set_geolocation(dict(latitude=4.60,longitude=101.08,accuracy=7))
@@ -75,13 +77,15 @@ def check_drive(page, url):
     for w, h in [(320, 650), (390, 844), (430, 932), (768, 1024), (812, 375), (1366, 820)]:
         page.set_viewport_size(dict(width=w, height=h))
         assert page.evaluate("""() => {
-          return ['.hud','.trip','.modes','.junction','.mini','.next'].every(name=>{
+          return ['.hud','.trip','.modes','.atlas-time','.mini','.next'].every(name=>{
             const element=document.querySelector(name), box=element.getBoundingClientRect()
             return box.left>=-1 && box.right<=innerWidth+1 && box.top>=0 && box.bottom<=innerHeight+1 &&
               element.scrollWidth<=element.clientWidth+1
           })
         }"""), (w, h)
     page.set_viewport_size(dict(width=390, height=844))
+    assert page.locator('.mini').bounding_box()['width'] > 350
+    expect(page.locator('.atlas-time')).to_have_text(re.compile(r'\d\d:\d\d'))
     expect(page.locator(".badge.live")).to_contain_text("GPS")
     page.set_viewport_size(dict(width=320, height=650))
     for selector in (".hud", ".trip"):
@@ -93,7 +97,8 @@ def check_drive(page, url):
     assert page.locator(".trip-progress i").evaluate("e => e.style.width") == "0%"
     button("Themes").click()
     assert page.locator(".themes img").evaluate_all("imgs=>Promise.all(imgs.map(i=>i.decode())).then(()=>imgs.length)") == 5
-    for theme in ("Cyberpunk", "Voxel", "Low Poly", "Cinematic", "Realistic"):
+    expect(button("Auto")).to_have_attribute("aria-pressed","true")
+    for theme in ("Cyberpunk", "Voxel", "Clean Minimal", "Cinematic", "Realistic"):
         button(theme).click()
         expect(button(theme)).to_have_attribute("aria-pressed", "true")
     button("Night").click()
@@ -107,7 +112,7 @@ def check_drive(page, url):
     button("Vehicle").click()
     page.wait_for_function("document.querySelector('.driving-scene').getBoundingClientRect().height < innerHeight")
     button("SUV").click()
-    button("Red").click()
+    button("Crimson").click()
     button("Close").click()
     button("Expand map").click()
     button("Fit whole route").click()
@@ -116,16 +121,35 @@ def check_drive(page, url):
     page.context.set_geolocation(dict(latitude=3.149951, longitude=101.713449, accuracy=8))
     button("Done").click()
     expect(button("Plan a drive")).to_be_visible()
+    # Mocked routes still fulfil requests when Playwright emulates offline.
+    # Remove them before testing that the installed app works without a network.
+    page.unroute_all(behavior='wait')
     page.context.set_offline(True)
     page.reload()
+    assert not page.evaluate("fetch('./offline-probe', {cache:'no-store'}).then(()=>true,()=>false)")
     button("Saved").click()
     expect(button("Clear Home")).to_be_visible()
     expect(button("Unsave 3.149951, 101.713449")).to_be_visible()
+    page.locator('.place-result .row').filter(has_text='From 3.14994').click()
+    expect(button('Saved offline')).to_be_visible()
+    expect(page.locator('.outline')).to_be_visible()
+    page.context.set_geolocation(dict(latitude=3.14994,longitude=101.713133,accuracy=6))
+    button('Start GPS').click()
+    expect(page.locator('.driving-scene')).to_be_visible()
+    expect(page.locator('.mini .sketch')).to_be_visible()
+    assert len(requests) == 1
+    page.context.set_geolocation(dict(latitude=3.149951, longitude=101.713449, accuracy=8))
+    button("Done").click()
+    button("Saved").click()
+    button('Remove offline route to 3.149951, 101.713449').click()
+    button('Delete').click()
+    expect(page.locator('.offline-save')).to_have_count(0)
+    expect(page.locator('.place-result .row').filter(has_text='From 3.14994')).to_have_count(0)
     button("Close").click()
     button("Settings").click()
     button("Vehicle").click()
     expect(button("SUV")).to_have_attribute("aria-pressed","true")
-    expect(button("Red")).to_have_attribute("aria-pressed","true")
+    expect(button("Crimson")).to_have_attribute("aria-pressed","true")
     button("Close").click()
     assert page.locator(".drive.night").count() == 1
     button("Plan a drive").click()

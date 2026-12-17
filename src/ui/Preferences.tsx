@@ -3,6 +3,7 @@ import {
   AudioLines,
   CarFront,
   Check,
+  Clock3,
   ChevronRight,
   Camera,
   Download,
@@ -117,14 +118,20 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
   const vehicle = s.vehicle
   const color = (color: string) => update({ vehicle: { ...vehicle, color } })
   const light = (
+    <>
     <div className="segments">
+      <button aria-pressed={s.autoLight} onClick={() => update({ autoLight: true })}>
+        <Clock3 /> Auto
+      </button>
       {[false, true].map((n) => (
-        <button key={String(n)} aria-pressed={s.night === n} onClick={() => update({ night: n })}>
+        <button key={String(n)} aria-pressed={!s.autoLight && s.night === n} onClick={() => update({ autoLight: false, night: n })}>
           {n ? <Moon /> : <Sun />}
           {n ? 'Night' : 'Day'}
         </button>
       ))}
     </div>
+    {s.autoLight && <p className="muted">Switches at local sunrise and sunset. Uses Kuala Lumpur until GPS is available.</p>}
+    </>
   )
   if (screen === 'Install ATLAS') return <Install />
   if (screen === 'Voice studio')
@@ -361,7 +368,7 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         change={(avoidHighways) => update({ preferences: { ...s.preferences, avoidHighways } })}
       />
       <p className="muted">These preferences apply when a suitable alternative is available.</p>
-      <h3>Google Places search</h3>
+      <h3>Google Maps places</h3>
       <div className="place api-key-box">
         <input
           type="password"
@@ -372,8 +379,9 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         />
       </div>
       <p className="muted">
-        Add a Google Places API (New) key to search every Google Maps business directly in ATLAS. Sharing from
-        Google Maps and pasting links works even without a key.
+        Optional. Use a browser key restricted to this site with Maps JavaScript API and Places UI Kit enabled.
+        Google may bill your account for searches and details. The key stays in this browser and is sent to
+        Google when you choose Google Maps. Reload after changing keys.
       </p>
       <button className="row" onClick={() => open('Install ATLAS')}>
         <Download />

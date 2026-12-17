@@ -11,6 +11,7 @@ import {
   MapPin,
   ChevronRight,
 } from 'lucide-react'
+import { useProgress } from '../navigation/useProgress'
 import type { Maneuver } from '../types'
 import { formatRM } from '../navigation'
 import { formatDistance, type Settings } from '../storage'
@@ -81,6 +82,18 @@ export function Turn({ step }: { step: Maneuver }) {
   )
 }
 
+function action(step: Maneuver) {
+  if (step.roundabout === 'enter' && step.roundaboutExit) return 'Roundabout · Exit ' + step.roundaboutExit
+  if (step.roundabout === 'exit') return 'Leave roundabout'
+  if (step.exit) return 'Exit ' + step.exit
+  if (step.event === 'arrived') return 'Destination'
+  if (step.event === 'uturn') return 'U-turn'
+  if (step.event === 'right' || step.event === 'left') return 'Turn ' + step.event
+  if (step.event.startsWith('keep-')) return step.side === 'left' ? 'Keep left' : 'Keep right'
+  if (step.event === 'straight') return 'Continue'
+  return ''
+}
+
 export function Instruction({
   nav,
   unit,
@@ -91,46 +104,44 @@ export function Instruction({
   details: () => void
 }) {
   const { next, afterNext } = nav
-  const [number, suffix] = formatDistance(nav.nextDistance, unit).split(' ')
-  const before =
-    next.road && next.instruction.includes(next.road) ? next.instruction.split(next.road)[0].trim() : ''
-  const short = before && before.length < 45 && next.road && next.instruction.endsWith(next.road)
-  const imminent =
-    nav.mode !== 'arrived' &&
-    next.event !== 'straight' &&
-    next.event !== 'arrived' &&
-    nav.nextDistance <= 135
+  const progress = useProgress(nav.motion)
+  const remaining = Math.max(0, next.at - progress)
+  const [number, suffix] = formatDistance(remaining, unit).split(' ')
+  const arrived = nav.mode === 'arrived'
+  const imminent = !arrived && next.event !== 'straight' && next.event !== 'arrived' && remaining <= 135
+  const label = action(next)
+  const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
+  const showLanes = nav.gps === 'tracking' && nav.progress >= (next.lanePreviewStart ?? next.laneStart ?? next.at - 120) &&
+    (!nav.laneCount || nav.laneCount === next.lanes?.length)
+  if (nav.offRoute) return (
+    <div className="instruction recovery" role="status">
+      <strong>{nav.rerouting ? 'Finding a new route…' : 'Off route'}</strong>
+      <span>{nav.error || 'Follow road signs. Guidance will resume on the new route.'}</span>
+    </div>
+  )
   return (
     <>
-      <button
-        className={'instruction glass' + (imminent ? ' imminent' : '')}
-        onClick={details}
-        aria-label={'Route details. ' + next.instruction}
-      >
-        <div className="instruction-main">
-          <Turn step={next} />
-          <div className="numbers">
-            {nav.mode === 'arrived' ? (
-              'Arrived'
-            ) : (
-              <>
-                {number} <span>{suffix}</span>
-              </>
-            )}
+      <button className={'instruction glass' + (imminent ? ' imminent' : '')}
+        onClick={details} aria-label={'Route details. ' + formatDistance(remaining, unit) + '. ' + next.instruction +
+          (showLanes && next.lanes ? next.lanes.map((lane, i) => lane.recommended ?
+            ' Lane ' + (i+1) + ' from the left recommended.' : '').join('') : '') +
+          (nav.nextSignal != null ? ' Traffic lights ahead.' : '')}>
+        <div className="turn-tile"><Turn step={next} /></div>
+        <div className="cue-copy">
+          <div className="cue-head">
+            <div className="numbers">
+              {arrived ? 'Arrived' : <>{number} <span>{suffix}</span></>}
+            </div>
+            {!arrived && label && <b>{label}</b>}
           </div>
-          <ChevronRight className="hint" size={19} />
+          <div className="instruction-text" hidden={!road && next.instruction.replace(/\.$/, '') === label}>
+            {arrived ? nav.route.destination.name : label && road ? road : next.instruction}
+          </div>
         </div>
-        <div className="instruction-text">
-          {short ? (
-            <>
-              {before} <strong>{next.road}</strong>
-            </>
-          ) : (
-            next.instruction
-          )}
-        </div>
-        {next.lanes?.length ? (
+        <ChevronRight className="hint" size={17} />
+        {showLanes && next.lanes?.length ? (
           <div className="lanes" aria-label={next.lanes.length + ' lanes'}>
+            {next.lanes.length <= 5 && <span className="lane-caption">At turn</span>}
             {next.lanes.map((lane, i) => (
               <div
                 key={i}
@@ -149,19 +160,22 @@ export function Instruction({
               </div>
             ))}
           </div>
-        ) : (
-          <div className="no-lanes">
-            {nav.laneCount
-              ? nav.laneCount + (nav.laneCount === 1 ? ' lane' : ' lanes') + ' · No turn lane data'
-              : 'Lane information unavailable'}
-          </div>
-        )}
+        ) : null}
       </button>
-      {afterNext && (
+      {(nav.nextSignal != null || (afterNext && next.roundabout !== 'enter')) && (
         <button className="then-step glass" onClick={details}>
-          <span className="then-label">Then</span>
-          <Turn step={afterNext} />
-          <span className="then-road">{afterNext.road || afterNext.instruction}</span>
+          {nav.nextSignal != null ? (
+            <>
+              <i className="signal-pin" aria-hidden="true" />
+              Traffic lights · {formatDistance(Math.max(0, nav.nextSignal-progress), unit)}
+            </>
+          ) : afterNext && (
+            <>
+              <span className="then-label">Then</span>
+              <Turn step={afterNext} />
+              <span className="then-road">{afterNext.road || afterNext.instruction}</span>
+            </>
+          )}
         </button>
       )}
     </>

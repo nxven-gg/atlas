@@ -4,10 +4,12 @@ import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, Volu
 import { DrivingScene } from './world'
 import { guidance } from './voice'
 import { useSettings } from './storage'
+import { isNight, malaysiaTime, useClock } from './time'
 import { parseShareParams, useNavigation, type Fix } from './navigation'
 import type { Route, Point } from './types'
 import { Planner, type Plan } from './ui/Planner'
 import { Saved, same } from './ui/Saved'
+import { OfflineRoutes, SaveRoute } from './ui/Offline'
 import { Home } from './ui/Home'
 import { useKeepScreenOn } from './ui/KeepScreenOn'
 import { Panel, type Screen } from './ui/Panel'
@@ -18,6 +20,7 @@ import './style.css'
 import './mobile.css'
 import './ui/navigation.css'
 import './ui/directions.css'
+import './ui/drive.css'
 
 const MapView = lazy(() => import('./map/MapView'))
 
@@ -39,10 +42,11 @@ function initialShareState(): { screens: Screen[]; plan: Plan } {
 }
 
 function App() {
-  const { settings: s, update, ready, failed } = useSettings()
+  const { settings, update, ready, failed } = useSettings()
+  const now = useClock()
   const { active: nav, preview } = useNavigation({
-    preferences: s.preferences,
-    highAccuracy: s.highAccuracy,
+    preferences: settings.preferences,
+    highAccuracy: settings.highAccuracy,
     onCue: (event, text) => {
       void guidance.play(event, text)
     },
@@ -66,6 +70,7 @@ function App() {
   const [picking, setPicking] = useState<Plan>()
   const [mapCenter, setMapCenter] = useState<Point>()
   const [fix, setFix] = useState<Fix>()
+  const s = settings.autoLight ? { ...settings, night: isNight(now, nav?.fix ?? fix) } : settings
   const home = !nav || !!picking
   const [full, fullMap] = useState(false)
   const [noGL, unavailable] = useState(false)
@@ -85,14 +90,15 @@ function App() {
       nav.waitingForStart ||
       (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
+  const showMap = full || !!nav?.offRoute
   const editRoute = () => {
     if (!nav) return
     plan({ From: nav.route.origin, To: nav.route.destination })
   }
   useKeepScreenOn(nav?.mode === 'live')
   useEffect(() => {
-    if (nav?.gps === 'outside') guidance.stop()
-  }, [nav?.gps])
+    if (nav?.gps === 'outside' || (nav?.offRoute && !nav.rerouting)) guidance.stop()
+  }, [nav?.gps, nav?.offRoute, nav?.rerouting])
   useEffect(() => {
     guidance.configure({ presetId: s.voiceId, volume: s.muted ? 0 : s.volume })
     if (s.muted) guidance.stop()
@@ -120,7 +126,7 @@ function App() {
     setContext(undefined)
     fullMap(noGL)
     const d = next.destination
-    update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
+    if (!d.googlePlaceId) update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
     close()
   }
   function pickRoute(next: Route) {
@@ -151,18 +157,15 @@ function App() {
   const status =
     (!home &&
       !overview &&
+      !nav.offRoute &&
       (nav.error ||
-        (nav.rerouting
-          ? 'Recalculating route…'
-          : nav.offRoute
-            ? 'Off route'
-            : nav.gps === 'requesting'
-              ? 'Waiting for GPS…'
-              : noGL
-                ? '3D unavailable. Showing route map.'
-                : !online
-                  ? 'Offline · Recalculation unavailable'
-                  : ''))) ||
+        (nav.gps === 'requesting'
+          ? 'Waiting for GPS…'
+          : noGL
+            ? '3D unavailable. Showing route map.'
+            : !online
+              ? 'Offline · Recalculation unavailable'
+              : ''))) ||
     (failed && 'Local storage unavailable. Changes are temporary.')
   const badge =
     nav?.mode === 'arrived' ? 'Arrived' : 'GPS' + (nav?.fix ? ' ±' + Math.round(nav.fix.accuracy) + ' m' : '')
@@ -172,7 +175,7 @@ function App() {
       data-theme={s.theme}
       className={
         'drive ' +
-        (home ? 'home-view ' : overview ? 'route-view ' : full ? 'flat ' : 'driving ') +
+        (home ? 'home-view ' : overview ? 'route-view ' : showMap ? 'flat ' : 'driving ') +
         (s.night ? 'night' : 'day')
       }
     >
@@ -190,7 +193,7 @@ function App() {
         />
       ) : (
         <>
-          {!overview && !full && world && (
+          {!overview && !showMap && world && (
             <DrivingScene
               route={world}
               progress={nav.progress}
@@ -217,12 +220,13 @@ function App() {
               onSelectRoute={pickRoute}
               overview={overview}
               position={nav.position}
+              motion={nav.motion}
               heading={nav.heading}
               online={online}
-              full={full}
+              full={showMap}
               north={s.north}
               night={s.night}
-              hidden={!full && !s.map}
+              hidden={!showMap && !s.map}
               expand={() => fullMap(true)}
               credits={() => open('Map credits')}
               onContext={(data) => setContext({ source: nav.route, data })}
@@ -246,7 +250,7 @@ function App() {
               <div className="next">
                 <Instruction nav={nav} unit={s.distanceUnit} details={details} />
               </div>
-              <div className="modes glass">
+              {!nav.offRoute && <div className="modes glass">
                 <button
                   aria-label={full ? '3D driving view' : '2D map'}
                   title={full ? '3D driving view' : '2D map'}
@@ -265,7 +269,7 @@ function App() {
                     </button>
                   </>
                 )}
-              </div>
+              </div>}
               <Speed speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
               {!full && nav.currentRoad && (
                 <button className="street" onClick={details}>
@@ -273,7 +277,7 @@ function App() {
                   {nav.currentRoad}
                 </button>
               )}
-              <Trip nav={nav} unit={s.distanceUnit} stop={end} details={details} />
+              <Trip nav={nav} now={now} unit={s.distanceUnit} stop={end} details={details} />
             </>
           )}
         </>
@@ -301,12 +305,13 @@ function App() {
               <Search size={21} />
               <span>{nav.route.destination.name}</span>
             </button>
-            <span className={'badge ' + nav.mode}>
+            <span className={'badge ' + nav.mode} title={badge}>
               <i />
-              {badge}
+              <span>{badge}</span>
             </span>
           </>
         )}
+        <time className="atlas-time glass" aria-label={'Malaysia time ' + malaysiaTime(now)}>{malaysiaTime(now)}</time>
         <nav className="tools glass" aria-label="Navigation tools">
           <button
             title={s.muted ? 'Enable voice' : 'Mute voice'}
@@ -356,7 +361,10 @@ function App() {
               }
             />
           ) : screen === 'Saved places' ? (
-            <Saved settings={s} open={open} update={update} plan={(place) => plan({ To: place })} />
+            <>
+              <OfflineRoutes unit={s.distanceUnit} open={route => selectRoutes([route])} />
+              <Saved settings={s} open={open} update={update} plan={(place) => plan({ To: place })} />
+            </>
           ) : screen === 'Route details' && nav ? (
             <>
               {overview && (
@@ -371,6 +379,7 @@ function App() {
                   </button>
                 </div>
               )}
+              <SaveRoute route={nav.route} />
               <Steps nav={nav} unit={s.distanceUnit} />
               <button className="row link" onClick={() => plan()}>
                 Plan another drive

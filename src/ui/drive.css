@@ -1,0 +1,252 @@
+/* Keep the horizon clear between the maneuver and the route strip. */
+.offline-save {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  margin: 6px 0;
+  color: var(--sub);
+}
+.offline-save button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 42px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.offline-save button:disabled { opacity: 1 }
+.offline-save small { font-size: 12px; margin-left: auto; text-align: right }
+.drive {
+  --cue: #085ae0;
+  --deep: #06378b;
+  --lit: #aeeaff;
+  --turn: #ffc457;
+  --strip: clamp(100px, 14dvh, 164px);
+  --stats: 82px;
+}
+.drive[data-theme="cinematic"] {
+  --cue: #373c78; --deep: #201d40; --lit: #ffddb4; --turn: #ffbc76;
+}
+.drive[data-theme="low-poly"] {
+  --cue: #046d82; --deep: #05394b; --lit: #afffee; --turn: #a5ffdf;
+}
+.drive[data-theme="cyberpunk"] {
+  --cue: #5617ba; --deep: #181044; --lit: #61fff7; --turn: #00ffeb;
+}
+.drive[data-theme="voxel"] {
+  --cue: #4536ba; --deep: #22266b; --lit: #dcffad; --turn: #caff73;
+}
+.drive .atlas-time {
+  padding: 8px 12px;
+  border-radius: 18px;
+  font: 800 15px/1.1 Manrope;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.drive .back-home { margin-right: auto }
+.drive .hud .tools { margin-left: 0 }
+.drive:is(.flat,.driving) .atlas-time { margin-left: auto }
+.drive .next {
+  width: min(358px, 39vw);
+  top: calc(var(--top) + 66px);
+}
+.drive[data-theme] .instruction {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #ffffff42;
+  border-radius: 22px;
+  background: linear-gradient(116deg, var(--cue), var(--deep));
+  box-shadow: 0 6px 18px #071d482b, inset 0 1px #ffffff14;
+}
+.drive .turn-tile {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  color: white;
+  border-radius: 16px;
+  background: #ffffff20;
+}
+.drive .imminent .turn-tile {
+  background: var(--turn);
+  color: #0c2149;
+}
+.drive .turn-tile .turn {
+  grid-area: auto;
+  color: inherit;
+  width: 38px;
+  height: 38px;
+}
+.drive .cue-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.drive .cue-head .numbers {
+  font: 800 clamp(24px, 3vw, 30px)/1.12 Manrope;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.drive .cue-head .numbers span { font-size: 0.72em }
+.drive .cue-head b {
+  color: var(--lit);
+  font-size: 14px;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+.drive .imminent .cue-head b { color: var(--turn) }
+.drive .instruction .hint { display: block; grid-area: auto }
+.drive .cue-copy .instruction-text {
+  font: 620 15px/1.24 Inter;
+  margin: 2px 0 0;
+  padding: 0;
+  -webkit-line-clamp: 2;
+}
+.drive .instruction .lanes {
+  grid-area: auto / 1 / auto / -1;
+  padding: 6px 10px 7px;
+  margin: 9px -12px -10px;
+  background: #040f2b59;
+  justify-content: center;
+  gap: 5px;
+}
+.drive .lane { height: 31px; max-width: 50px }
+.drive .lane-caption { font-size: 12px; font-weight: 650; padding-right: 7px; color: #ebf6ff }
+.drive .lane svg { height: 23px }
+.drive .then-step {
+  margin-top: 6px;
+  background: #0a1c38ed;
+  font-size: 12px;
+  border-radius: 20px;
+  height: 32px;
+  padding: 0 12px;
+  max-width: 90%;
+}
+.drive .then-step .turn { width: 17px; height: 17px }
+.drive .signal-pin {
+  display: inline-block;
+  width: 13px;
+  height: 26px;
+  border: 1.5px solid white;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px #05173580;
+  background: radial-gradient(circle at 50% 22%, #ff6c7a 2px, transparent 2.35px),
+    radial-gradient(circle, #ffd665 2px, transparent 2.35px),
+    radial-gradient(circle at 50% 78%, #4ce4bc 2px, transparent 2.35px), #071933;
+}
+.drive .then-step .signal-pin { scale: 0.83 }
+.drive .map-car { z-index: 1; pointer-events: none }
+.drive .recovery { display: flex; flex-flow: column; align-items: flex-start; gap: 4px }
+.drive .recovery strong { font: 800 20px Manrope }
+.drive .recovery span { font-size: 14px; line-height: 1.35 }
+.drive .mini {
+  left: var(--inset);
+  right: var(--right);
+  width: auto;
+  height: var(--strip);
+  bottom: calc(var(--bottom) + var(--stats));
+  border-radius: 21px;
+  border: 2px solid var(--surface);
+}
+.drive .mini .sketch, .drive.flat .sketch {
+  background-color: #132944;
+  background-image: radial-gradient(#79a7d145 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.drive.driving:has(.mini:not(.map-silent)) :is(.speed,.street) {
+  bottom: calc(var(--bottom) + var(--stats) + var(--strip) + 10px);
+}
+.drive.driving .speed { width: 76px }
+.drive.driving .speed b { font-size: 26px }
+.drive.driving .street {
+  max-width: min(51%, 520px);
+  padding: 7px 13px;
+  font-size: 13px;
+}
+.drive .trip {
+  min-height: 62px;
+  padding: 9px 12px 9px 18px;
+  gap: 12px;
+  border-radius: 20px;
+}
+.drive .trip-progress i { background: var(--cue) }
+.drive .mini .enlarge { z-index: 2 }
+.drive .mini .credits { z-index: 3 }
+.drive .modes { top: 41%; z-index: 1 }
+.drive .cue-copy [hidden] { display: none }
+.drive .then-step { white-space: nowrap }
+.drive .hud .badge { font-variant-numeric: tabular-nums }
+.drive .sheet .themes img { object-fit: cover }
+.drive .map-full .credits { z-index: 2 }
+.drive .alert { font-size: 12px; padding: 7px 11px }
+@media (orientation:portrait), (min-height:621px) {
+  .drive.driving .trip {
+    width: min(660px, calc(100% - var(--inset) - var(--right)));
+    justify-content: space-between;
+  }
+  .drive.driving .stats { flex: 1; justify-content: space-evenly }
+  .drive.driving .stats span { align-items: center }
+}
+@media (orientation: portrait) {
+  .drive { --stats: 74px; --strip: clamp(84px, 13.5dvh, 150px) }
+  .drive .next { width: min(420px, calc(100% - var(--inset) - var(--right))) }
+  .drive.driving .speed { width: 64px }
+  .drive.driving .speed b { font-size: 23px }
+  .drive.driving .speed span { font-size: 10px }
+  .drive.driving .street { left: 54%; max-width: 50%; font-size: 12px }
+  .drive .trip { gap: 6px; padding: 8px 10px }
+  .drive .alert { top: calc(var(--top) + 190px) }
+}
+@media (max-width:650px) {
+  .drive .atlas-time { font-size: 13px; padding: 8px 9px }
+  .drive .hud { gap: 6px }
+  .drive .hud .badge { padding: 8px; font-size: 11px }
+  .drive .next { top: calc(var(--top) + 51px) }
+  .drive .mini { border-radius: 17px }
+  .drive .modes { top: 40% }
+  .drive .modes button { height: 42px }
+  .drive .brand { padding: 0 10px; font-size: 16px }
+}
+@media (max-width:365px) {
+  .drive .hud .badge { padding: 7px 6px; font-size: 10px }
+  .drive .atlas-time { padding: 7px; font-size: 12px }
+  .drive .brand { letter-spacing: 0.04em; font-size: 14px }
+  .drive .hud .badge i { display: none }
+  .drive .turn-tile { width: 44px; height: 46px }
+  .drive .cue-copy .instruction-text { font-size: 13px }
+  .drive .cue-head b { font-size: 12px }
+  .drive .trip { padding: 7px }
+  .drive.driving .speed { width: 53px }
+  .drive.driving .street { left: 55%; font-size: 11px; padding: 6px 9px }
+}
+@media (orientation:portrait) and (max-height:685px) {
+  .drive .modes { top: 45% }
+  .drive .modes button { height: 38px }
+  .drive .then-step { height: 28px; margin-top: 4px; font-size: 11px }
+  .drive .cue-head b { font-size: 12px }
+}
+@media (orientation:landscape) and (max-height:620px) {
+  .drive { --strip: clamp(65px, 20dvh, 108px) }
+  .drive .next { width: min(38vw,300px); top: calc(var(--top) + 45px) }
+  .drive .instruction.glass { gap: 0 6px; padding: 7px 9px; border-radius: 15px }
+  .drive .turn-tile { width: 36px; height: 40px; border-radius: 11px }
+  .drive .turn-tile .turn { width: 28px; height: 28px }
+  .drive .cue-copy .instruction-text, .drive .cue-head b { font-size: 12px }
+  .drive .cue-head .numbers { font-size: 20px }
+  .drive .instruction .lanes { margin: 5px -9px -7px; padding: 4px 9px }
+  .drive .lane { height: 24px }
+  .drive .trip { min-height: 46px; padding: 5px 9px; gap: 7px }
+  .drive.driving .mini {
+    left: auto;
+    bottom: var(--bottom);
+    width: min(26vw, 254px);
+  }
+  .drive.driving:has(.mini:not(.map-silent)) .speed { bottom: var(--bottom); width: 53px }
+  .drive.driving:has(.mini:not(.map-silent)) .street { bottom: calc(var(--bottom) + 55px); font-size: 11px; padding: 5px 10px }
+  .drive .alert { top: var(--top); max-width: 34% }
+}

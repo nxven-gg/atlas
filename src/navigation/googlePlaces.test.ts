@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseSharedInput, parseShareParams, searchGooglePlaces } from './googlePlaces'
+import { parseSharedInput, parseShareParams, googleSelection } from './googlePlaces'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -57,32 +57,14 @@ describe('Google Maps sharing and Google Places', () => {
     expect(searchLink).toEqual({ kind: 'query', query: 'IOI City Mall', bias: undefined })
   })
 
-  it('queries Google Places API (New) and filters to Malaysia', async () => {
-    const fetch = vi.fn(async () =>
-      Response.json({
-        places: [
-          {
-            displayName: { text: 'Gamuda Walk Mall' },
-            formattedAddress: 'Persiaran Anggerik Vanilla, Kota Kemuning, Shah Alam',
-            primaryTypeDisplayName: { text: 'Shopping mall' },
-            location: { latitude: 3.0033, longitude: 101.5396 },
-          },
-          {
-            displayName: { text: 'Marina Bay Sands' },
-            formattedAddress: 'Singapore',
-            location: { latitude: 1.2834, longitude: 103.8607 },
-          },
-        ],
-      }),
-    )
-    vi.stubGlobal('fetch', fetch)
-    const places = await searchGooglePlaces('Gamuda Walk', 'test-key')
-    expect(places).toHaveLength(1)
-    expect(places[0]).toMatchObject({
-      name: 'Gamuda Walk Mall',
-      source: 'Google',
-      lat: 3.0033,
-      lon: 101.5396,
+  it('checks Google Places UI Kit selections against the Malaysian boundary', () => {
+    const selection = (lat: number, lon: number) => ({
+      id: 'test-place-id', location: { lat: () => lat, lng: () => lon },
     })
+    expect(googleSelection(selection(3.0033, 101.5396), 'Gamuda Walk')).toEqual({
+      name: 'Gamuda Walk', source: 'Google', googlePlaceId: 'test-place-id', lat: 3.0033, lon: 101.5396,
+    })
+    expect(() => googleSelection(selection(1.2834, 103.8607), 'Singapore')).toThrow('Malaysia')
+    expect(() => googleSelection({}, 'No pin')).toThrow('Malaysia')
   })
 })

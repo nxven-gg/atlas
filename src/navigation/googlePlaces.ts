@@ -4,8 +4,6 @@ import { providerClient } from './http'
 import { inMalaysia, malaysiaBounds } from './malaysia'
 
 const requestNominatim = providerClient<Place[]>('Nominatim', 24, 600_000, 1100)
-const requestGoogle = providerClient<Place[]>('Google Places', 32, 600_000, 250)
-
 export type SharedParseResult =
   | { kind: 'place'; place: Place }
   | { kind: 'query'; query: string; bias?: Point }
@@ -69,7 +67,7 @@ function parseGeoUri(text: string): SharedParseResult {
 
 function parseMapsUrl(rawUrl: string, fallbackLabel?: string): SharedParseResult {
   const shortLinkMsg =
-    'Short Google Maps links hide the destination from browsers. Tap Share → ATLAS from Google Maps, or paste the place name and link together.'
+    'This short link has no visible pin. Search by name here or choose the entrance on the map.'
   const genericMsg = 'Paste the pin’s latitude and longitude, place name, or choose it on the map.'
   let url: URL
   try {
@@ -198,75 +196,14 @@ export function parseShareParams(search: string): SharedParseResult {
   return cleaned ? { kind: 'query', query: cleaned } : { kind: 'none' }
 }
 
-export function getGoogleApiKey(storedKey?: string): string {
-  const key = (storedKey || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim()
-  return key
-}
-
-type GooglePlaceItem = {
-  displayName?: { text?: string }
-  formattedAddress?: string
-  primaryTypeDisplayName?: { text?: string }
-  location?: { latitude?: number; longitude?: number }
-}
-
-export async function searchGooglePlaces(
-  query: string,
-  apiKey: string,
-  bias?: Point,
-  signal?: AbortSignal,
-): Promise<Place[]> {
-  if (!apiKey) return []
-  const body: Record<string, unknown> = {
-    textQuery: query,
-    regionCode: 'MY',
-    languageCode: 'en',
-    maxResultCount: 10,
-  }
-  if (bias && inMalaysia(bias)) {
-    body.locationBias = {
-      circle: {
-        center: { latitude: bias.lat, longitude: bias.lon },
-        radius: 25000,
-      },
-    }
-  }
-  const cacheKey = `g:${query.toLowerCase()}:${bias ? `${bias.lat.toFixed(2)},${bias.lon.toFixed(2)}` : ''}`
-  return requestGoogle(
-    cacheKey,
-    'https://places.googleapis.com/v1/places:searchText',
-    {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName',
-      },
-      body: JSON.stringify(body),
-    },
-    (data) => {
-      const items = (data as { places?: GooglePlaceItem[] })?.places ?? []
-      const results: Place[] = []
-      for (const item of items) {
-        const lat = item.location?.latitude
-        const lon = item.location?.longitude
-        const name = item.displayName?.text?.trim()
-        if (lat == null || lon == null || !name || !validPoint({ lat, lon }) || !inMalaysia({ lat, lon }))
-          continue
-        const parts = [item.primaryTypeDisplayName?.text, item.formattedAddress].filter(Boolean)
-        results.push({
-          lat,
-          lon,
-          name,
-          detail: parts.join(' · '),
-          source: 'Google',
-        })
-      }
-      return results
-    },
-  )
+// UI Kit exposes the selected location and ID. Keep the user's own query as
+// the label. Display names, opening hours, photos and credits stay in the widget.
+type SelectedPlace = { id?: string; location?: { lat: () => number; lng: () => number } }
+export function googleSelection(input: SelectedPlace, query: string): Place {
+  const lat = input?.location?.lat(), lon = input?.location?.lng()
+  if (lat == null || lon == null || !input.id || !validPoint({ lat, lon }) || !inMalaysia({ lat, lon }))
+    throw new Error('Choose a Google Maps result in Malaysia with a valid pin.')
+  return { lat, lon, name: query.trim(), source: 'Google', googlePlaceId: input.id }
 }
 
 type NominatimItem = {
@@ -276,6 +213,7 @@ type NominatimItem = {
   display_name?: string
   type?: string
   address?: Record<string, string>
+  extratags?: { opening_hours?: string }
 }
 
 export async function searchNominatim(
@@ -288,6 +226,7 @@ export async function searchNominatim(
   url.searchParams.set('format', 'jsonv2')
   url.searchParams.set('countrycodes', 'my')
   url.searchParams.set('addressdetails', '1')
+  url.searchParams.set('extratags', '1')
   url.searchParams.set('limit', '10')
   const [west, south, east, north] = malaysiaBounds
   if (bias && inMalaysia(bias)) {
@@ -329,7 +268,8 @@ export async function searchNominatim(
         ])
         parts.delete(name)
         const detail = [...parts].filter(Boolean).join(', ')
-        results.push({ lat, lon, name, detail, source: 'OSM' })
+        const hours = item.extratags?.opening_hours
+        results.push({ lat, lon, name, detail, source: 'OSM', hours: typeof hours === 'string' ? hours : undefined })
       }
       return results
     },

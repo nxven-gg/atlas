@@ -186,7 +186,9 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
               </button>
             ))}
             {!online ? (
-              <div className="notice">Offline · Connect to plan a new drive.</div>
+              <button className="home-location" onClick={() => open('Saved places')}>
+                <Navigation size={16} /> Offline · Open saved routes
+              </button>
             ) : (
               <button className="home-location" onClick={() => refreshLocation()} disabled={busy}>
                 <Navigation size={16} fill="currentColor" />

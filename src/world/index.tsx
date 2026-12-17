@@ -5,7 +5,8 @@ import { disposeTree } from './geometry'
 import { RoadPath, offset } from './path'
 import { makeRoads } from './roads'
 import { makeVehicle, type VehicleRig } from './vehicle'
-import { makeScenery } from './scenery'
+import { makeGround, positionGround } from './scenery'
+import { displayProgress } from '../navigation/motion'
 import { createSky, ThemeManager } from './themes'
 
 export { ThemeManager } from './themes'
@@ -47,8 +48,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     yaw = 0,
     wheelAngle = 0,
     chassisRoll = 0
-  let measuredAt = performance.now()
-  let measuredProgress = props.progress
+  let ground = makeGround(look)
   let measuredSpeed = Math.max(0, props.speed ?? 0)
   let previousSpeed = measuredSpeed
   let pitch = angle(props.camera.pitch),
@@ -60,7 +60,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     last = performance.now(),
     settle = 0,
     disposed = false
-  scene.add(road, car)
+  scene.add(road, car, ground)
 
   function remake() {
     disposeTree(road)
@@ -68,7 +68,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     path = new RoadPath(props.route, anchor)
     const result = makeRoads(road, props.route, path, anchor, look)
     enclosure = result.enclosure
-    makeScenery(road, props.route, path, look, result.sections)
+    positionGround(ground, path, result.sections)
   }
 
   function draw(time: number) {
@@ -78,22 +78,15 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     last = time
     const blend = 1 - Math.exp(-dt * 14)
 
-    // Predictive dead-reckoning between 1 Hz GPS fixes eliminates visible car lag.
     const prevProgress = progress
-    let targetProgress = props.progress
-    const moving = Boolean(props.live && measuredSpeed > 0.8)
-    if (moving) {
-      const elapsed = Math.min(1.4, Math.max(0, (time - measuredAt) / 1000))
-      const effective = elapsed <= 0.85 ? elapsed : 0.85 + (elapsed - 0.85) * 0.35
-      targetProgress = Math.min(props.route.meters, measuredProgress + measuredSpeed * effective)
-      // Avoid tiny backward snap from sub-4m GPS jitter while actively driving forward.
-      if (targetProgress < progress && progress - targetProgress < 4) {
-        targetProgress = progress
-      }
-    }
-    const posBlend = 1 - Math.exp(-dt * 18)
-    progress = T.MathUtils.lerp(progress, targetProgress, posBlend)
-    if (Math.abs(targetProgress - progress) < 0.01) progress = targetProgress
+    const moving = Boolean(props.live && props.fixTimestamp && measuredSpeed > 0.8)
+    let targetProgress = moving ? displayProgress(props) : props.progress
+    if (moving && progress > targetProgress && progress - targetProgress < 3)
+      targetProgress = progress
+    const error = targetProgress - progress
+    // Catch up immediately on delayed fixes, easing only small GPS corrections.
+    progress = Math.abs(error) > 9 ? targetProgress : progress + error * (1 - Math.exp(-dt * 28))
+    if (Math.abs(progress - targetProgress) < 0.01) progress = targetProgress
     if (Math.abs(progress - anchor) > 115) remake()
 
     const p = path.at(progress)
@@ -139,33 +132,39 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
 
     const freeCam = !overhead && Math.abs(props.camera.rotation) < 1
     const focus = freeCam ? Math.max(Math.min(1, Math.abs(turn) * 0.85), maneuverApproach * 0.9) : 0
-    const targetPitch = angle(overhead ? 88 : Math.min(64, props.camera.pitch + 15 * focus))
+    // In portrait, leave the horizon below the guidance panel. Lift the camera
+    // for a junction only once it is close enough to stay in the clear area.
+    const portrait = width < height
+    const turnLift = 13 * Math.max(0, 1 - distToManeuver / 42)
+    const pitchOffset = freeCam ? (portrait ? -7 : -5) : 0
+    const targetPitch = angle(overhead ? 88 :
+      T.MathUtils.clamp(props.camera.pitch + pitchOffset + turnLift * focus, 12, 64))
     const targetDist =
       (overhead ? 3.25 : 1) * props.camera.distance + (freeCam ? maneuverApproach * 5.2 : 0)
     pitch = T.MathUtils.lerp(pitch, targetPitch, blend)
     distance = T.MathUtils.lerp(distance, targetDist, blend)
     rotation = blendAngle(rotation, angle(props.camera.rotation), blend)
-    yaw = blendAngle(yaw, p.angle + turn * 0.36 * focus, blend)
+    yaw = blendAngle(yaw, p.angle + T.MathUtils.clamp(turn * 0.24 * focus, -0.42, 0.42), blend)
 
     const behind = path.at(progress - distance * 0.65)
     const tunnel = p.tunnel || behind.tunnel
     const cutaway = overhead || Math.abs(rotation) > 0.31 || distance > 17 || pitch > angle(24)
     enclosure.visible = !cutaway
-    const bearing = blendAngle(yaw, behind.angle, 0.14) + rotation
+    const bearing = yaw + rotation
     const horizontal = Math.cos(pitch) * distance
     camera.position.copy(car.position)
     camera.position.x -= Math.sin(bearing) * horizontal
     camera.position.z += Math.cos(bearing) * horizontal
     camera.position.y += Math.sin(pitch) * distance + 0.62
     if (tunnel && !cutaway) camera.position.y = Math.min(camera.position.y, behind.y + 6.5)
-    const fraction = overhead ? 0.55 : width < height ? 0.63 : 0.665
+    const fraction = overhead ? 0.5 : portrait ? 0.57 : height < 621 ? 0.56 : 0.54
     const lift = Math.atan((fraction - 0.5) * 2 * Math.tan(angle(camera.fov) / 2))
     const viewPitch = Math.atan2(camera.position.y - car.position.y - 0.65, horizontal) - lift
     camera.rotation.set(-viewPitch, -bearing, 0, 'YXZ')
     sky.position.copy(camera.position)
     renderer.render(scene, camera)
 
-    const predicting = moving && time - measuredAt < 1500
+    const predicting = moving && Date.now() - props.fixTimestamp! < 1300
     if (predicting || time < settle || Math.abs(progress - targetProgress) > 0.01) schedule()
   }
   function schedule() {
@@ -212,7 +211,8 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
         disposeTree(scene)
         look = ThemeManager.resolve(props.theme, props.night)
         sky = createSky(scene, look)
-        scene.add(road, car)
+        ground = makeGround(look)
+        scene.add(road, car, ground)
       }
       if (rebuild || paint) {
         scene.remove(car)
@@ -222,15 +222,8 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       }
       const jump = reroute || Math.abs(progress - props.progress) > 75
       if (jump || movement || speedChanged) {
-        const now = performance.now()
         previousSpeed = measuredSpeed
-        const derivedSpeed =
-          !jump && props.live && now - measuredAt > 150 && now - measuredAt < 4000
-            ? Math.max(0, (props.progress - measuredProgress) / ((now - measuredAt) / 1000))
-            : 0
-        measuredSpeed = Math.min(48, Math.max(0, props.speed ?? derivedSpeed))
-        measuredProgress = props.progress
-        measuredAt = now
+        measuredSpeed = Math.min(55, Math.max(0, props.speed ?? 0))
       }
       if (jump) progress = props.progress
       if (jump || rebuild || context) remake()

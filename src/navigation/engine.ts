@@ -3,6 +3,7 @@ import { bearing, distance, matchPosition, remainingSeconds, sampleRoute, validP
 import { watchLocation, type Fix, type GpsState } from './geolocation'
 import { inMalaysia } from './malaysia'
 import { calculateRoute } from './providers'
+import { displayProgress, routeCourse, travelFix } from './motion'
 
 export type NavigationOptions = {
   preferences: RoutePreferences
@@ -65,14 +66,20 @@ export function guidance(state: State) {
   const remaining = Math.max(0, route.meters - progress)
   const sample = sampleRoute(route, progress)
   const liveFix = mode === 'live' && state.gps === 'tracking' ? fix : null
-  const position = liveFix ?? sample
-  const course = bearing(sampleRoute(route, progress - 3), sampleRoute(route, progress + 5))
+  const position = onRoute ? sample : liveFix ?? sample
+  const course = routeCourse(route, progress)
   const speed = mode === 'live' ? (liveFix?.speed ?? null) : 0
+  const fixTimestamp = onRoute && liveFix && liveFix.accuracy <= 25 ? liveFix.timestamp : null
+  const motion = { progress, fixTimestamp, speed, nextManeuverAt: next.at }
+  const nextSignal = onRoute ? route.signals?.find(at =>
+    at >= progress && at <= Math.min(next.at + 15, progress + 250)) : undefined
   return {
     ...state,
     position,
     speed,
-    fixTimestamp: liveFix?.timestamp ?? null,
+    fixTimestamp,
+    motion,
+    nextSignal,
     remaining,
     next,
     afterNext,
@@ -81,7 +88,7 @@ export function guidance(state: State) {
     speedLimit: onRoute ? section?.speedLimit : undefined,
     seconds: remainingSeconds(route, progress),
     nextDistance: Math.max(0, next.at - progress),
-    heading: liveFix?.speed === 0 ? course : (liveFix?.heading ?? course),
+    heading: liveFix?.heading ?? course,
   }
 }
 
@@ -182,7 +189,7 @@ export class Navigator {
             () => fail('unavailable', 'GPS signal lost. Waiting for a new position.'),
             20000,
           )
-          this.positionChanged(fix)
+          this.positionChanged(travelFix(fix, this.state?.fix ?? null))
         },
         fail,
       )
@@ -224,7 +231,18 @@ export class Navigator {
     const { route, progress, rerouting } = this.state
     const manualStart = this.firstFix && !route.origin.device
     const heading = fix.accuracy <= 20 && (fix.speed ?? 0) > 3 ? (fix.heading ?? undefined) : undefined
-    const match = matchPosition(route, fix, this.firstFix && !manualStart ? undefined : progress, heading)
+    const previous = this.firstFix && !manualStart ? undefined : progress
+    let match = matchPosition(route, fix, previous, heading)
+    // A phone can still report the incoming bearing on the first fix after a corner.
+    // Prefer an accurate position on the outgoing arm over a stale heading.
+    if (heading != null && fix.accuracy <= 12 && match.offset > Math.max(4, fix.accuracy)) {
+      const nearest = matchPosition(route, fix, previous)
+      if (nearest.offset < Math.max(3, fix.accuracy * 0.7) && nearest.progress >= progress &&
+          nearest.progress - progress < 90 && nearest.offset + 3 < match.offset) {
+        match = nearest
+        fix = { ...fix, heading: routeCourse(route, match.progress) }
+      }
+    }
     // A manually planned trip may start in another city. Never overwrite it with
     // a route from the device, even if GPS happens to be on a later leg.
     if (
@@ -247,21 +265,34 @@ export class Navigator {
       heading !== undefined &&
       progress - match.progress > Math.max(20, fix.accuracy * 1.8) &&
       goingBackwards(route, match.progress, heading)
+    // Driving straight past a turn projects onto the very end of the incoming
+    // segment. Its own heading still matches, so compare the outgoing arm too.
+    const atTurn = heading !== undefined && route.maneuvers.some(step =>
+      step.event !== 'arrived' && Math.abs(step.at - match.progress) < 3 &&
+      Math.cos((heading - routeCourse(route, step.at + 7)) * Math.PI / 180) < 0.35)
     const diverging =
       !this.firstFix &&
       heading !== undefined &&
       (fix.speed ?? 0) > 4 &&
-      match.offset > 20 &&
-      match.alignment < 0.35
-    const offThreshold = Math.max(26, fix.accuracy * 1.25)
+      match.offset > Math.max(10, fix.accuracy * 1.45) &&
+      (match.alignment < 0.35 || atTurn)
+    const offThreshold = Math.max(17, fix.accuracy * 1.35)
     if (reversing || diverging || match.offset > offThreshold) {
       this.misses++
-      const due = this.attempts < 10 && performance.now() - this.lastRecalculation >= 5_000
-      const shouldRoute = !rerouting && due && (this.misses >= 2 || match.offset > 85)
+      const previousFix = this.state.fix
+      const delta = previousFix ? (fix.timestamp - previousFix.timestamp) / 1000 : 0
+      const missedTurn = previousFix && delta > 0.2 && delta < 4 && fix.accuracy <= 10 &&
+        previousFix.accuracy <= 12 && distance(previousFix, fix) < delta * 55 &&
+        heading !== undefined && Math.cos((bearing(previousFix, fix) - heading) * Math.PI / 180) > 0.8 &&
+        (diverging || match.offset > Math.max(20, fix.accuracy * 2.5))
+      const offline = globalThis.navigator?.onLine === false
+      const due = !offline && performance.now() - this.lastRecalculation >=
+        Math.min(30_000, 1500 * 2 ** Math.min(this.attempts, 5))
+      const shouldRoute = !rerouting && due && (missedTurn || this.misses >= 2 || match.offset > 85)
       this.update({
         ...tracking,
         offRoute: true,
-        error: !due && !rerouting ? this.state.error : null,
+        error: offline ? 'Off route · Reconnect for a new route' : !due && !rerouting ? this.state.error : null,
       })
       if (shouldRoute) void this.recalculate(fix)
       return
@@ -290,7 +321,7 @@ export class Navigator {
     this.lastRecalculation = performance.now()
     this.attempts++
     this.update({ rerouting: true, error: null })
-    this.options.onCue('recalculating', 'Recalculating route.')
+    if (this.attempts === 1) this.options.onCue('recalculating', 'Finding a new route.')
     try {
       const movingHeading =
         fix.accuracy <= 25 && (fix.speed ?? 0) > 2.5 && fix.heading != null ? fix.heading : undefined
@@ -300,6 +331,7 @@ export class Navigator {
         this.options.preferences,
         request.signal,
         movingHeading,
+        true,
       )
       if (request.signal.aborted) return
       this.request = undefined
@@ -317,8 +349,7 @@ export class Navigator {
     } catch (error) {
       if (request.signal.aborted) return
       this.request = undefined
-      const detail = this.attempts >= 10 ? ' Automatic retries paused. Restart navigation to retry.' : ''
-      this.update({ rerouting: false, error: (error as Error).message + detail })
+      this.update({ rerouting: false, error: (error as Error).message })
     }
   }
 
@@ -332,8 +363,8 @@ export class Navigator {
       return
     }
     this.update({ ...fields, progress })
-    const { next, nextDistance } = guidance(this.state)
-    this.announce(next, nextDistance)
+    const { next, motion } = guidance(this.state)
+    this.announce(next, Math.max(0, next.at - displayProgress(motion)))
   }
 
   private announce(step: Maneuver, meters: number) {

@@ -15,6 +15,8 @@ export type Instruction = {
   roundabout_exit_count?: number
   sign?: { exit_number_elements?: Sign[]; exit_toward_elements?: Sign[] }
   lanes?: RawLane[]
+  laneStartIndex?: number
+  lanePreviewIndex?: number
   toll?: boolean
 }
 type Trip = {
@@ -64,14 +66,23 @@ const directions = [
   'merge-right',
 ]
 
-function lanesFor(lanes?: RawLane[]): Lane[] | undefined {
+export function lanesFor(lanes: RawLane[] | undefined, event: VoiceEvent): Lane[] | undefined {
   if (!Array.isArray(lanes) || !lanes.length || !lanes.every((lane) => Number.isInteger(lane?.directions)))
     return
-  return lanes.map((lane) => ({
-    directions: directions.filter((_, i) => Boolean(lane.directions & (2 << i))),
-    valid: Boolean(lane.active || lane.valid),
-    recommended: Boolean(lane.active),
-  }))
+  // Valhalla sends left-to-right masks in the direction of travel, also in Malaysia.
+  // Never promote an arrow merely because it is on the expected side of the road.
+  const allowed = event === 'right' ? 32 | 64 | 128 : event === 'left' ? 4 | 8 | 16 :
+    event === 'uturn' ? 256 : 0
+  const decoded = lanes.map((lane) => {
+    const matches = (mask = 0) => !!mask && (!allowed || !!(allowed & mask & lane.directions))
+    const recommended = matches(lane.active)
+    return {
+      directions: directions.filter((_, i) => Boolean(lane.directions & (2 << i))),
+      valid: recommended || matches(lane.valid),
+      recommended,
+    }
+  })
+  return decoded.some(lane => lane.valid) ? decoded : undefined
 }
 
 const maneuvers: Record<number, [VoiceEvent, Maneuver['side']?]> = {
@@ -158,7 +169,9 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
     const [event, side] = maneuvers[item.type] ?? ['straight']
     const road =
       item.street_names?.[0] || item.begin_street_names?.[0] || item.sign?.exit_toward_elements?.[0]?.text
-    const lanes = lanesFor(item.lanes)
+    const lanes = lanesFor(item.lanes, event)
+    const laneStart = lanes ? Math.max(lastAt, at - 120,
+      item.laneStartIndex == null ? at - 65 : distances[item.laneStartIndex] ?? at) : undefined
     steps.push({
       at,
       instruction: item.instruction,
@@ -168,12 +181,15 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
       event,
       side,
       lanes,
+      laneStart,
+      lanePreviewStart: laneStart == null || item.lanePreviewIndex == null ? laneStart :
+        Math.max(lastAt, at - 100, distances[item.lanePreviewIndex] ?? laneStart),
       exit: item.sign?.exit_number_elements?.[0]?.text,
       toll: item.toll || undefined,
     })
     // Lane counts at a junction describe the approach only.
-    if (lanes && at > lastAt)
-      segments.push({ start: Math.max(lastAt, at - 65), end: at, lanes: lanes.length })
+    if (lanes && laneStart != null && at > laneStart)
+      segments.push({ start: laneStart, end: at, lanes: lanes.length })
     lastAt = at
   }
   const arrival = leg.maneuvers.find((item) => item.type >= 4 && item.type <= 6)

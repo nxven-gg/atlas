@@ -93,7 +93,8 @@ export async function searchShops(query:string, bias?:Point, signal?:AbortSignal
   return rankResults(query,hits,bias,14)
 }
 
-// Relevance beats proximity, then proximity helps disambiguate nearby branches.
+// Every provider already matched the query. Sort the merged list by actual
+// distance before truncating, using relevance for ties or absent GPS.
 export function rankResults(query:string,results:Place[],bias?:Point,limit=20) {
   const words=shopWords(query)
   const search=words.join(' ')
@@ -101,17 +102,63 @@ export function rankResults(query:string,results:Place[],bias?:Point,limit=20) {
     const tokens=shopWords(place.name)
     const name=tokens.join(' ')
     const matches=words.filter(w=>tokens.some(t=>t.startsWith(w))).length
-    const nearby=bias ? 12/(1+distance(place,bias)/8000) : 0
+    const meters=bias ? distance(place,bias) : 0
     const lexical=name===search ? 75 : name.startsWith(search) ? 49 : name.includes(search) ? 41 : 0
-    const sourceBonus=place.source==='Google' ? 14 : place.source ? 0 : 5
-    const score=lexical+matches/Math.max(1,words.length)*40+nearby+sourceBonus
-    return {place,score,index,name}
-  }).sort((a,b)=>b.score-a.score || a.index-b.index)
+    const sourceBonus=place.hours ? 10 : place.source ? 0 : 5
+    const score=lexical+matches/Math.max(1,words.length)*40+sourceBonus
+    return {place,score,index,name,meters}
+  }).sort((a,b)=>a.meters-b.meters || b.score-a.score || a.index-b.index)
   const selected:typeof ranked=[]
   for(const hit of ranked) {
-    if(selected.some(s=>s.name===hit.name && distance(s.place,hit.place)<75)) continue
+    const duplicate=selected.find(s=>s.name===hit.name && distance(s.place,hit.place)<75)
+    if(duplicate) {
+      if(hit.place.hours && !duplicate.place.hours) duplicate.place={...duplicate.place,hours:hit.place.hours}
+      continue
+    }
     selected.push(hit)
     if(selected.length===limit)break
   }
   return selected.map(hit=>hit.place)
+}
+
+// A nearby category may never appear in the business name, so search the
+// existing geographic shards as well as the national name index.
+const categories: [RegExp, RegExp][] = [
+  [/^(petrol|fuel|gas station|stesen minyak)$/, /gas_station|fuel/],
+  [/^(cafe|coffee|kopi)$/, /cafe|coffee/],
+  [/^(food|makan|restoran|restaurant|restaurants)$/, /restaurant|eatery|food_court|food_truck/],
+  [/^(klinik|clinic|doctor)$/, /clinic|doctor/],
+  [/^(pharmacy|farmasi)$/, /pharmacy/],
+  [/^(hotel|hotels)$/, /hotel/],
+  [/^(groceries|supermarket|pasar raya)$/, /grocery|supermarket/],
+  [/^(atm|bank)$/, /atm|bank/],
+]
+type Bounds = [number,number,number,number]
+let areas: Bounds[] | undefined
+
+export async function nearbyShops(query: string, bias?: Point, signal?: AbortSignal) {
+  const text = shopWords(query).join(' ').replace(/ (near me|berdekatan)$/, '')
+  const match = categories.find(([pattern]) => pattern.test(text))
+  if (!bias || !match) return []
+  if (!areas) {
+    const response = await fetch(shopFolder+'tiles.json', {signal})
+    if (!response.ok) return []
+    areas = await response.json() as Bounds[]
+  }
+  const tiles = areas.map(([w,s,e,n],index) => ({
+    index, meters:distance(bias,{lat:Math.max(s,Math.min(n,bias.lat)),lon:Math.max(w,Math.min(e,bias.lon))}),
+  })).filter(item => item.meters < 15000).sort((a,b) => a.meters-b.meters).slice(0,5)
+  const files = await Promise.allSettled(tiles.map(tile => shopFile('area-'+tile.index)))
+  const hits:Place[] = []
+  for (const file of files) {
+    signal?.throwIfAborted()
+    if (file.status !== 'fulfilled') continue
+    for (const row of file.value.split('\n')) {
+      if (!match[1].test(row.slice(row.lastIndexOf('\t')+1))) continue
+      const {lat,lon,name,town,state,category} = readShop(row)
+      if (distance(bias,{lat,lon}) > 15000 || !inMalaysia({lat,lon})) continue
+      hits.push({lat,lon,name,source:'Overture',detail:[label(category),town,state].filter(Boolean).join(' · ')})
+    }
+  }
+  return rankResults(query,hits,bias)
 }

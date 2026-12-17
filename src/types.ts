@@ -2,6 +2,8 @@ export type Point = { lat: number; lon: number }
 export type Place = Point & {
   name: string
   detail?: string
+  hours?: string
+  googlePlaceId?: string
   device?: boolean
   source?: 'Overture' | 'Pin' | 'Google' | 'OSM'
 }
@@ -31,6 +33,8 @@ export type Maneuver = {
   roundabout?: 'enter' | 'exit'
   event: VoiceEvent
   lanes?: Lane[]
+  laneStart?: number
+  lanePreviewStart?: number
   exit?: string
   side?: 'left' | 'right'
   toll?: boolean
@@ -43,7 +47,6 @@ export type Road = {
   tunnel?: boolean
   layer?: number
 }
-export type Building = { points: Point[]; height?: number }
 export type RoadSegment = {
   start: number
   end: number
@@ -77,7 +80,8 @@ export type Route = {
   destination: Place
   roads?: Road[]
   segments?: RoadSegment[]
-  buildings?: Building[]
+  /** Mapped traffic signals in metres along the route, without phase information. */
+  signals?: number[]
   hasToll?: boolean
   toll?: RouteToll
   label?: string

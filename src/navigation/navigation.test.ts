@@ -112,6 +112,7 @@ function binaryResponse(countries = ['MY'], crossesBorder = false) {
             null,
           )
           if (index === 1 && countries.length > 1) node.writeVarintField(3, 1)
+          if (index === 1) node.writeBooleanField(21, true)
         },
         null,
       )
@@ -169,6 +170,8 @@ describe('routing and search', () => {
 
   it('reads edge lane guidance, structures and known speed limits from Valhalla PBF', () => {
     const route = parseBinaryTrip(binaryResponse(), start, end)
+    expect(route.signals).toEqual([route.distances[1]])
+    expect(route.maneuvers[0].laneStart).toBe(0)
     expect(route.segments?.[0]).toMatchObject({ name: 'Jalan Perak', lanes: 2, speedLimit: 50 })
     expect(route.segments?.[1]).toMatchObject({ tunnel: true, speedLimit: undefined })
     expect(route.segments?.[2]).toMatchObject({ bridge: true, speedLimit: undefined })
@@ -308,7 +311,8 @@ describe('navigation sessions', () => {
     }
     let timestamp = Date.now() - 1000
     vi.stubGlobal('navigator', { geolocation })
-    const atPosition = (latitude: number, longitude: number, accuracy: number, heading = 92) => {
+    const atPosition = (latitude: number, longitude: number, accuracy: number, heading = 92, interval = 1) => {
+      timestamp += interval
       success({
         coords: {
           latitude,
@@ -317,7 +321,7 @@ describe('navigation sessions', () => {
           heading,
           speed: 14,
         },
-        timestamp: timestamp++,
+        timestamp,
       } as GeolocationPosition)
     }
     const report = (meters: number, accuracy = 10, lon = 0) => {
@@ -524,6 +528,41 @@ describe('navigation sessions', () => {
     engine.stop()
     await Promise.resolve()
     expect(engine.snapshot()).toBeNull()
+  })
+
+  it('moves onto the correct outgoing arm even with a delayed heading', () => {
+    const { engine, atPosition } = session()
+    const corner = { ...start, lat: start.lat + 0.001 }
+    const points = [start, corner, { ...corner, lon: start.lon + 0.001 }]
+    const distances = cumulativeDistances(points)
+    engine.preview({ ...liveRoute, points, distances, meters: distances[2],
+      maneuvers: liveRoute.maneuvers.map((m,i) => ({ ...m, at: distances[i+1] })) })
+    engine.start()
+    atPosition(corner.lat - 0.00012, start.lon, 4, 0)
+    atPosition(corner.lat, start.lon + 0.00008, 4, 0, 999)
+    const nav = guidance(engine.snapshot()!)
+    expect(nav.progress).toBeGreaterThan(distances[1] + 8)
+    expect(nav.heading).toBeCloseTo(90)
+    expect(nav.next.event).toBe('arrived')
+    engine.stop()
+  })
+
+  it('starts recovery on the first clear deviation and suppresses requests offline', () => {
+    const { engine, atPosition, events } = session()
+    vi.stubGlobal('fetch', vi.fn())
+    engine.preview(liveRoute)
+    engine.start()
+    atPosition(start.lat, start.lon, 4, 0)
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    atPosition(start.lat, start.lon + 0.00012, 4, 90, 950)
+    expect(engine.snapshot()).toMatchObject({ offRoute: true, rerouting: false })
+    expect(events).not.toContain('recalculating')
+    atPosition(start.lat, start.lon, 4, 0)
+    Object.defineProperty(navigator, 'onLine', { value: true })
+    atPosition(start.lat, start.lon + 0.00012, 4, 90, 950)
+    expect(engine.snapshot()?.rerouting).toBe(true)
+    expect(events).toContain('recalculating')
+    engine.stop()
   })
 
   it('starts a new route quickly on persistent deviation and rematches the latest fix', async () => {

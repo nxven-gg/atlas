@@ -17,26 +17,14 @@ const fillColors: Record<string, string> = {
   landuse_school: '#f9ecd9',
   landuse_hospital: '#ffe4ea',
   landuse_pitch: '#93ddad',
-  building: '#d1dce7',
 }
 
-function palette(style: StyleSpecification, home: boolean) {
+function palette(style: StyleSpecification) {
   style.light = { color: '#ffffff', intensity: 0.34, position: [1.5, 220, 32] }
-  if (!home) style.layers = style.layers.filter((layer) => layer.id !== 'building-3d')
   for (const layer of style.layers) {
     if (layer.type === 'background') layer.paint = { 'background-color': '#e9eff5' }
     if (layer.type === 'fill' && fillColors[layer.id]) {
       layer.paint = { 'fill-color': fillColors[layer.id] }
-    }
-    if (layer.id === 'building' && !home) delete layer.maxzoom
-    if (layer.id === 'building-3d' && layer.type === 'fill-extrusion') {
-      layer.paint = {
-        ...layer.paint,
-        'fill-extrusion-color': '#dce6f0',
-        'fill-extrusion-opacity': 0.88,
-        'fill-extrusion-height': ['*', 0.65, ['get', 'render_height']],
-        'fill-extrusion-base': ['*', 0.65, ['get', 'render_min_height']],
-      }
     }
     if (layer.type === 'line') {
       let color: string | undefined
@@ -76,7 +64,6 @@ function nightPalette(style: StyleSpecification) {
     landuse_residential: '#1c2840',
     landcover_wood: '#133f39',
     landuse_park: '#17483f',
-    building: '#243550',
   }
   for (const layer of style.layers) {
     if (layer.type === 'background') layer.paint = { 'background-color': '#18253b' }
@@ -106,9 +93,16 @@ export function baseMap(night: boolean, home = false) {
   return {
     style: night ? nightStyleURL : styleURL,
     transformStyle: (_: StyleSpecification | undefined, style: StyleSpecification) => {
+      style.layers = style.layers.filter(layer =>
+        !/building/i.test(layer.id) && !('source-layer' in layer && /building/i.test(layer['source-layer'] ?? '')))
+      for (const layer of style.layers) {
+        if (layer.type === 'line' && layer['source-layer'] === 'transportation') {
+          layer.layout = { ...layer.layout, 'line-join': 'round', 'line-cap': 'round' }
+        }
+      }
       if (import.meta.env.VITE_MAP_STYLE) return style
       if (night) nightPalette(style)
-      else palette(style, home)
+      else palette(style)
       if (home) style.layers = style.layers.filter((layer) => !layer.id.startsWith('poi_'))
       return style
     },

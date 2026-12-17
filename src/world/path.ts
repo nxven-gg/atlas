@@ -122,25 +122,22 @@ export class RoadPath {
 
   private guidanceOffset(d: number, lanes: number, width: number) {
     const laneWidth = width / lanes
-    const base = lanes % 2 === 0 ? -0.5 * laneWidth : 0
-    const step = this.approaches.find((step) => step.at >= d && step.at <= d + 75)
-    if (!step?.lanes || step.lanes.length !== lanes) return base
+    const step = this.approaches.find((step) => step.at >= d &&
+      d >= (step.lanePreviewStart ?? step.laneStart ?? step.at - 75))
+    if (!step?.lanes || step.lanes.length !== lanes) return 0
     let target = -1
     const center = (lanes - 1) / 2
     for (const [i, lane] of step.lanes.entries()) {
       if (lane.recommended && (target < 0 || Math.abs(i - center) < Math.abs(target - center))) target = i
     }
-    if (target < 0) return base
-    const delta = step.at - d
-    const factor = clamp(Math.min((75 - delta) / 27, delta / 8))
+    if (target < 0) return 0
+    const start = step.lanePreviewStart ?? step.laneStart ?? step.at - 75
+    const factor = clamp((d - start) / Math.max(1, Math.min(26, (step.at - start) * 0.44)))
     const eased = factor * factor * (3 - 2 * factor)
-    return base + ((target - (lanes - 1) / 2) * laneWidth - base) * eased
+    return (target - center) * laneWidth * eased
   }
 
   at(d: number): CrossSection {
-    const p = this.point(d)
-    const entry = this.point(d - 8)
-    const exit = this.point(d + 8)
     const y = this.elevation(d),
       road = this.section(d)
     const size = this.layout(d)
@@ -151,6 +148,7 @@ export class RoadPath {
     for (let at = first; at < first + 24; at++) {
       const weight = (12 - Math.abs(at - d)) / 144
       const sample = this.measurement(at)
+      // Taper the selected lane with the road width as the junction opens.
       lane += sample.lane * weight
       width += sample.width * weight
     }
@@ -158,25 +156,24 @@ export class RoadPath {
       z = 0,
       dx = 0,
       dz = 0
-    for (let i = Math.floor(d) - 7; i <= Math.floor(d) + 8; i++) {
+    const center = this.point(d)
+    // A compact, smooth kernel gives the centreline and its tangent the same
+    // radius. The GPS polyline and all distances remain unchanged.
+    let total = 0
+    for (let i = Math.floor(d) - 10; i <= Math.floor(d) + 11; i++) {
       const sample = this.point(i)
       const delta = i - d
-      const weight = (8 - Math.abs(delta)) / 64
+      const falloff = 1 - (delta / 11) ** 2
+      const weight = falloff ** 3
+      total += weight
       x += sample.x * weight
       z += sample.z * weight
-      dx += sample.x * weight * delta
-      dz += sample.z * weight * delta
+      dx += (sample.x - center.x) * falloff ** 2 * delta
+      dz += (sample.z - center.z) * falloff ** 2 * delta
     }
-    const bend = Math.abs(
-      Math.atan2(
-        (p.x - entry.x) * (exit.z - p.z) - (p.z - entry.z) * (exit.x - p.x),
-        (p.x - entry.x) * (exit.x - p.x) + (p.z - entry.z) * (exit.z - p.z),
-      ),
-    )
-    const approach = clamp(bend / 1.25)
     return {
-      x,
-      z,
+      x: x / total,
+      z: z / total,
       y,
       at: d,
       angle: Math.atan2(dx, -dz),
@@ -184,7 +181,7 @@ export class RoadPath {
       lanes: size.lanes,
       width,
       half: width * 0.5 + 0.93,
-      shift: lane * (1 - approach * approach * (3 - 2 * approach)),
+      shift: lane,
       bridge: !!road?.bridge,
       tunnel: !!road?.tunnel,
     }

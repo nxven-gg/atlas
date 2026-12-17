@@ -15,7 +15,9 @@ import {
   X,
 } from 'lucide-react'
 import type { Place, Point, Route } from '../types'
-import { shopWords } from '../navigation/shops'
+import { rankResults, shopWords } from '../navigation/shops'
+import { distance } from '../navigation/geo'
+import { GoogleSearch } from './GoogleSearch'
 import {
   calculateRoutes,
   googleMapsSearchUrl,
@@ -23,7 +25,7 @@ import {
   searchPlaces,
   type Fix,
 } from '../navigation'
-import type { Settings } from '../storage'
+import { formatDistance, type Settings } from '../storage'
 import { SavedButton } from './Saved'
 
 type Field = 'From' | 'To'
@@ -78,6 +80,19 @@ export function Planner({
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const inputs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
   const here = origin?.device
+  const [google, setGoogle] = useState(false)
+  const [googleQuery, setGoogleQuery] = useState('')
+  const [near, setNear] = useState<Fix>()
+  const gps = fresh ?? (near && Date.now() - near.timestamp < 30000 ? near : undefined)
+  const bias = gps ?? origin ?? mapCenter
+  const canSearch = query.trim().length >= 2 && !/https?:|^geo:|^[-+0-9.,\s]+$/i.test(query.trim())
+  const useGoogle = google && !!settings.googleApiKey && !saveAs && canSearch
+  useEffect(() => {
+    setGoogleQuery('')
+    if (!useGoogle) return
+    const timer = setTimeout(() => setGoogleQuery(query.trim()), 520)
+    return () => clearTimeout(timer)
+  }, [query, useGoogle])
   function cancel() {
     clearTimeout(typing.current)
     request.current?.abort()
@@ -93,10 +108,7 @@ export function Planner({
     [],
   )
   useEffect(() => {
-    if (initial.query && initial.query.trim().length >= 2) {
-      find(initial.query)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (initial.query && initial.query.trim().length >= 2) find(initial.query)
   }, [initial.query])
   function focus(which: Field) {
     if (field !== which) {
@@ -107,6 +119,7 @@ export function Planner({
     inputs.current[which]?.select()
   }
   function choose(place: Place) {
+    setGoogle(false)
     cancel()
     if (saveAs) {
       update({ [saveAs]: place })
@@ -139,7 +152,25 @@ export function Planner({
       if (!controller.signal.aborted) setBusy('')
     }
   }
-  function find(text: string) {
+  async function locateNearby() {
+    cancel()
+    const controller = new AbortController()
+    request.current = controller
+    setBusy('Getting your location…')
+    try {
+      const result = await locate(settings.highAccuracy)
+      if (controller.signal.aborted) return
+      setNear(result)
+      onFix(result)
+      setBusy('')
+      if (!useGoogle) find(query, false, result)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setBusy('')
+      showError((error as Error).message)
+    }
+  }
+  function find(text: string, submitted = false, point = bias) {
     if (text.trim().length < 2) return
     void run('Finding places…', async (signal) => {
       const key = shopWords(text).join(' ')
@@ -147,18 +178,14 @@ export function Planner({
         key && !text.includes('://')
           ? favourites.filter((p) => shopWords(p.name).join(' ').includes(key))
           : []
-      const withSaved = (list: Place[]) => [
-        ...saved,
-        ...list.filter((p) => !saved.some((s) => s.lat === p.lat && s.lon === p.lon)),
-      ]
-      const bias = origin && !origin.device ? origin : (mapCenter ?? fix)
+      const withSaved = (list: Place[]) => rankResults(text, [...saved, ...list], point)
       if (saved.length) setPlaces(saved)
       const results = await searchPlaces(
         text,
-        bias,
+        point,
         signal,
         (list) => setPlaces(withSaved(list)),
-        settings.googleApiKey,
+        submitted,
       ).catch((error) => {
         if (saved.length) return []
         throw error
@@ -166,13 +193,14 @@ export function Planner({
       if (signal.aborted) return
       const final = withSaved(results)
       setPlaces(final)
-      // If the user pasted a direct Google Maps pin or coordinates, select immediately if unique
-      if (final.length === 1 && (final[0].source === 'Pin' || /https?:\/\/|^geo:/i.test(text.trim()))) {
+      // A shared pin can be used directly. Typed coordinates stay selectable for confirmation.
+      if (final.length === 1 && /https?:\/\/|^geo:/i.test(text.trim()) &&
+          (final[0].source === 'Google' || final[0].source === 'Pin')) {
         choose(final[0])
         return
       }
       if (!final.length)
-        showError('No matches in Malaysia. Try adding the town, paste a Google Maps link, or search on Google Maps.')
+        showError('No matches in Malaysia. Try the shop name with its town or choose a pin.')
     })
   }
   function edit(which: Field, value: string) {
@@ -186,8 +214,9 @@ export function Planner({
       typing.current = setTimeout(() => find(trimmed), 80)
       return
     }
+    if (google && settings.googleApiKey && !saveAs && !/^[-+0-9.,\s]+$/.test(trimmed)) return
     if (trimmed.length >= 3 && (!/^[-+0-9.,\s]+$/.test(trimmed) || trimmed.includes(',')))
-      typing.current = setTimeout(() => find(trimmed), 480)
+      typing.current = setTimeout(() => find(trimmed), 325)
   }
   async function pasteGoogleLink() {
     try {
@@ -197,6 +226,7 @@ export function Planner({
         return
       }
       edit(field, clip)
+      clearTimeout(typing.current)
       find(clip)
     } catch {
       showError('Clipboard permission blocked. Paste the Google Maps link directly into the search box.')
@@ -240,7 +270,8 @@ export function Planner({
           {place.source === 'Google' ? <Globe /> : place.source === 'Overture' ? <Store /> : <Icon />}
           <span>
             {place.name}
-            {place.source === 'Google' && <em className="source-tag">Google</em>}
+            {kind === 'search' && bias && <em className="source-tag">{formatDistance(distance(bias,place),settings.distanceUnit)}</em>}
+            {place.hours && <small className="hours">Hours · {place.hours}</small>}
             <small>{place.detail || [place.lat.toFixed(5), place.lon.toFixed(5)].join(', ')}</small>
           </span>
         </button>
@@ -254,13 +285,14 @@ export function Planner({
         <span>
           <MapPin size={15} /> Malaysia
         </span>
-        Places, shops, Google Maps links &amp; pins
+        {gps ? 'Nearest first · GPS' : origin ? 'Nearest to start' : mapCenter ? 'Nearest to map centre' : 'Search places and shops'}
       </div>
       <div className="places">
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!busy && query) find(query)
+            if (useGoogle) setGoogleQuery(query.trim())
+            else if (query && (!busy || busy === 'Finding places…')) find(query, true)
             else if (!busy && origin && destination) plan()
           }}
         >
@@ -279,9 +311,9 @@ export function Planner({
                   enterKeyHint="search"
                   placeholder={
                     saveAs
-                      ? 'Search address or paste Google Maps link'
+                      ? 'Search a place or address'
                       : which === 'To'
-                        ? 'Search place or paste Google Maps link'
+                        ? 'Shop, address or landmark'
                         : 'Starting point'
                   }
                   value={value?.name ?? drafts[which]}
@@ -305,7 +337,7 @@ export function Planner({
                     <button
                       type="submit"
                       aria-label="Search places"
-                      disabled={!!busy || query.trim().length < 2}
+                      disabled={(!!busy && busy !== 'Finding places…') || query.trim().length < 2}
                       className="bare"
                     >
                       <Search size={20} />
@@ -340,6 +372,19 @@ export function Planner({
           </button>
         )}
       </div>
+      {canSearch && (
+        <div className="search-sources">
+          {settings.googleApiKey && !saveAs && (
+            <div className="segments">
+              <button aria-pressed={!useGoogle} onClick={() => { setGoogle(false); find(query) }}>Atlas</button>
+              <button aria-pressed={useGoogle} onClick={() => { cancel(); setGoogle(true) }}>Google Maps</button>
+            </div>
+          )}
+          {!gps && <button className="chip-action" onClick={() => void locateNearby()}>
+            <LocateFixed size={17} /> Nearest to me
+          </button>}
+        </div>
+      )}
       {busy && (
         <p className="notice" role="status">
           {busy}{' '}
@@ -373,9 +418,12 @@ export function Planner({
         <div className="chosen-stop">
           <MapPin size={18} />
           <span>{destination.detail || destination.name}</span>
-          <SavedButton place={destination} saved={settings.saved} update={update} />
+          {!destination.googlePlaceId && <SavedButton place={destination} saved={settings.saved} update={update} />}
         </div>
       )}
+      {useGoogle && googleQuery && <GoogleSearch key={googleQuery} query={googleQuery}
+        apiKey={settings.googleApiKey!} unit={settings.distanceUnit} bias={bias} choose={choose} />}
+      {!useGoogle && <div className="results">{results(rankResults(query,places,bias), 'search')}</div>}
       <div className="planner-quick-actions">
         {typeof navigator !== 'undefined' && 'clipboard' in navigator && !query && (
           <button type="button" className="chip-action" onClick={() => void pasteGoogleLink()} disabled={!!busy}>
@@ -383,7 +431,7 @@ export function Planner({
             Paste Google Maps link
           </button>
         )}
-        {query.trim().length >= 2 && !/https?:\/\//i.test(query) && (
+        {canSearch && !useGoogle && (
           <a
             className="chip-action"
             href={googleMapsSearchUrl(query)}
@@ -391,7 +439,7 @@ export function Planner({
             rel="noreferrer"
           >
             <ExternalLink size={15} />
-            Find on Google Maps
+            Photos &amp; hours on Google Maps
           </a>
         )}
       </div>
@@ -413,7 +461,6 @@ export function Planner({
           {query ? 'Drop a pin for this place' : 'Choose ' + (field === 'To' ? 'destination' : 'start') + ' on map'}
         </button>
       )}
-      <div className="results">{results(places, 'search')}</div>
       {showList && favourites.length > 0 && (
         <>
           <h3>Saved places</h3>
@@ -432,8 +479,8 @@ export function Planner({
         </>
       )}
       <p className="muted footnote">
-        Tip: Install ATLAS to share places directly from Google Maps via Share → ATLAS, or add a Google Places
-        key in Settings.
+        {settings.googleApiKey ? 'Choose Google Maps to see photos and opening hours where available.'
+          : 'Type a name to search nearby. Tap Search for more results and listed hours.'}
       </p>
     </>
   )

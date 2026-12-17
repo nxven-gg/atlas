@@ -1,10 +1,10 @@
 import type { Place, Point, Route, RoutePreferences } from '../types'
 import { assertDomesticRoute, assertEndpoints } from './domestic'
-import { distance, sampleRoute, validPoint } from './geo'
-import { getGoogleApiKey, parseSharedInput, searchGooglePlaces, searchNominatim } from './googlePlaces'
+import { bearing, distance, sampleRoute, validPoint } from './geo'
+import { parseSharedInput, searchNominatim } from './googlePlaces'
 import { providerClient, UnsupportedRouteFormat } from './http'
 import { inMalaysia, malaysiaBounds } from './malaysia'
-import { rankResults, searchShops } from './shops'
+import { nearbyShops, rankResults, searchShops } from './shops'
 import { parseTrip, parseTrips } from './valhalla'
 import { encodeRoute, parseBinaryTrips } from './valhallaPbf'
 
@@ -45,7 +45,9 @@ export function parsePlaces(data: unknown): Place[] {
         (place) => place.name === name && place.detail === detail && distance(place, { lat, lon }) < 60,
       )
     ) {
-      results.push({ lat, lon, name, detail })
+      const place: Place = { lat, lon, name, detail }
+      if (typeof info.opening_hours === 'string') place.hours = info.opening_hours
+      results.push(place)
     }
   }
   return results
@@ -56,7 +58,7 @@ export async function searchPlaces(
   bias?: Point,
   signal?: AbortSignal,
   partial?: (places: Place[]) => void,
-  googleApiKey?: string,
+  submitted = false,
 ) {
   const raw = query.trim()
   if (raw.length < 2) return []
@@ -89,35 +91,16 @@ export async function searchPlaces(
     return results
   }
 
-  const apiKey = getGoogleApiKey(googleApiKey)
-  const [map, shops, google] = await Promise.allSettled([
+  // The public Nominatim endpoint only accepts deliberate searches.
+  const [map] = await Promise.allSettled([
     requestPlaces(url.href, url.href, { signal }, parsePlaces).then(report),
     searchShops(text, bias, signal).then(report),
-    apiKey ? searchGooglePlaces(text, apiKey, bias, signal).then(report) : Promise.resolve<Place[]>([]),
+    nearbyShops(text, bias, signal).then(report),
+    submitted ? searchNominatim(text, bias, signal).then(report) : Promise.resolve(),
   ])
   signal?.throwIfAborted()
-
-  const mapOk = map.status === 'fulfilled'
-  const shopsOk = shops.status === 'fulfilled' && shops.value.length > 0
-  const googleOk = google.status === 'fulfilled' && google.value.length > 0
-
-  const combined = [
-    ...(google.status === 'fulfilled' ? google.value : []),
-    ...(map.status === 'fulfilled' ? map.value : []),
-    ...(shops.status === 'fulfilled' ? shops.value : []),
-  ]
-
-  // When online (Photon did not fail with network error) and matches are sparse, enrich via Nominatim Malaysia
-  const photonOffline = map.status === 'rejected' && /Cannot reach|internet/i.test(String(map.reason))
-  if (!apiKey && !photonOffline && combined.length < 8) {
-    const osm = await searchNominatim(text, bias, signal).catch(() => [] as Place[])
-    if (!signal?.aborted && osm.length) {
-      combined.push(...osm)
-    }
-  }
-
-  if (!mapOk && !shopsOk && !googleOk && !combined.length) throw map.reason
-  return rankResults(text, combined, bias)
+  if (map.status === 'rejected' && !collected.length) throw map.reason
+  return rankResults(text, collected, bias)
 }
 
 function similarRoutes(a: Route, b: Route) {
@@ -156,8 +139,8 @@ async function fetchValhalla(
 ): Promise<Route[]> {
   const originLoc: Record<string, number> = { lat: origin.lat, lon: origin.lon }
   if (options?.heading !== undefined && Number.isFinite(options.heading)) {
-    originLoc.heading = Math.round(((options.heading % 360) + 360) % 360)
-    originLoc.heading_tolerance = 55
+    originLoc.heading = Math.round(((options.heading % 360) + 360) % 360) % 360
+    originLoc.heading_tolerance = 45
   }
   const jsonPayload: Record<string, unknown> = {
     locations: [originLoc, { lat: destination.lat, lon: destination.lon }],
@@ -218,17 +201,31 @@ async function fetchValhalla(
   return domestic
 }
 
+export function forwardRoute(routes: Route[], heading?: number) {
+  const forward = routes.filter((route) => {
+    if (route.maneuvers.some(step => step.at <= 180 && step.event === 'uturn')) return false
+    if (heading == null) return true
+    const start = bearing(route.points[0], sampleRoute(route, 9))
+    return Math.cos((start - heading) * Math.PI / 180) > -0.5
+  })
+  if (!forward.length) throw new Error('No forward route found yet. Follow road signs while Atlas retries.')
+  return forward.sort((a, b) => a.meters - b.meters || a.seconds - b.seconds)[0]
+}
+
 export async function calculateRoute(
   origin: Place,
   destination: Place,
   prefs: RoutePreferences,
   signal?: AbortSignal,
   heading?: number,
+  rerouting = false,
 ) {
   assertEndpoints(origin, destination)
   if (distance(origin, destination) < 10) throw new Error('Choose a destination farther from the start.')
-  const routes = await fetchValhalla(origin, destination, prefs, signal, heading !== undefined ? { heading } : undefined)
-  return routes[0]
+  const routes = await fetchValhalla(origin, destination, prefs, signal, {
+    heading, alternates: rerouting ? 2 : undefined,
+  })
+  return rerouting ? forwardRoute(routes, heading) : routes[0]
 }
 
 export async function calculateRoutes(
