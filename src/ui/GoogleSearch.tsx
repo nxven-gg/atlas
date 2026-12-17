@@ -51,9 +51,17 @@ export function GoogleSearch({ apiKey, query, bias, choose, unit }: Props) {
       setError(message)
       setLoading(false)
     }
+    const google = window as Window & { gm_authFailure?: () => void }
+    const previous = google.gm_authFailure
+    let authFailed = false
+    google.gm_authFailure = () => {
+      authFailed = true
+      clearTimeout(timeout)
+      fail('Google Maps rejected the key. Check billing, website restrictions and Maps JavaScript API access, then reload Atlas.')
+    }
     const timeout = setTimeout(() => fail('Google Maps is taking too long. Check the connection and UI Kit key.'), 12000)
     loadPlaces(apiKey).then(() => {
-      if (!active) return
+      if (!active || authFailed) return
       const element = document.createElement(selected ? 'gmp-place-details' : 'gmp-place-search')
       const request = document.createElement(selected ? 'gmp-place-details-place-request' : 'gmp-place-text-search-request')
       if (selected) {
@@ -77,10 +85,10 @@ export function GoogleSearch({ apiKey, query, bias, choose, unit }: Props) {
       }
       element.addEventListener('gmp-error', () => {
         clearTimeout(timeout)
-        fail('Google Maps unavailable. Check Maps JavaScript API and Places UI Kit in Settings.')
+        if (!authFailed) fail('Google Maps unavailable. Check billing, Maps JavaScript API and Places UI Kit access.')
       })
       element.addEventListener('gmp-load', () => {
-        if (!active) return
+        if (!active || authFailed) return
         clearTimeout(timeout)
         setLoading(false)
         setError('')
@@ -92,6 +100,7 @@ export function GoogleSearch({ apiKey, query, bias, choose, unit }: Props) {
     }).catch(error => fail(error.message))
     return () => {
       active = false
+      google.gm_authFailure = previous
       clearTimeout(timeout)
       target.replaceChildren()
     }

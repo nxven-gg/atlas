@@ -133,7 +133,7 @@
   margin-left: 6px;
   color: var(--accent);
 }
-.map-overview .map-endpoint {
+.map-full .map-endpoint {
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -436,3 +436,12 @@
 }
 .google-results gmp-place-search { height: min(55dvh, 490px) }
 .drive .place-result .hours { color: var(--accent); white-space: normal }
+.chosen-stop .selected-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.selected-hours svg { flex-shrink: 0 }

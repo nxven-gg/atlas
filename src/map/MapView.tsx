@@ -13,6 +13,7 @@ interface Props {
   night?: boolean
   hidden?: boolean
   overview?: boolean
+  joiningStart?: boolean
   route: Route
   routes?: Route[]
   onSelectRoute?: (route: Route) => void
@@ -117,7 +118,7 @@ function RouteOutline({
   )
 }
 
-function Sketch({ position, route, heading, north, full, motion }: Props) {
+function Sketch({ position, route, heading, north, full, motion, joiningStart }: Props) {
   const latScale = 111195
   const scale = Math.cos((position.lat * Math.PI) / 180)
   const point = (p: Point) =>
@@ -129,18 +130,24 @@ function Sketch({ position, route, heading, north, full, motion }: Props) {
     return route.points.slice(Math.max(0, start-1), end < 0 ? undefined : end+1)
   }, [route, index])
   const points = local.map(point).join(' ')
+  const radius = joiningStart ? Math.max(60, distance(position, route.points[0]) * 1.6) : 400
+  const view = [-radius, -radius * 1.2, radius * 2, radius * 2].join(' ')
   return (
-    <svg className="sketch" viewBox={full ? '-400 -480 800 800' : '-340 -135 680 215'}
+    <svg className="sketch" viewBox={full ? view : '-340 -135 680 215'}
       preserveAspectRatio={full ? 'xMidYMid meet' : 'xMidYMid slice'} strokeLinejoin="round" strokeLinecap="round">
       <g transform={'rotate(' + (north ? 0 : -heading) + ')'} fill="none">
-        <polyline points={points} stroke="#081937" strokeWidth="19" />
-        <polyline points={points} stroke="#19caff" strokeWidth="11" />
+        <polyline points={points} stroke="#081937" strokeWidth={19 * radius / 400} />
+        <polyline points={points} stroke="#19caff" strokeWidth={11 * radius / 400} />
         {route.signals?.filter(at => Math.abs(at-motion.progress) < 550).map(at => (
-          <circle key={at} transform={'translate('+point(sampleRoute(route,at))+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
+          <circle key={at} transform={'translate('+point(sampleRoute(route,at))+') scale('+radius/400+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
         ))}
+        {joiningStart && <g transform={'translate('+point(route.points[0])+') rotate('+(north ? 0 : heading)+') scale('+radius/400+')'}>
+          <circle r="32" fill="#105bde" stroke="white" strokeWidth="5" />
+          <text textAnchor="middle" y="11" fill="white" fontSize="32" fontWeight="800">A</text>
+        </g>}
       </g>
       <path d="M0 -28L21 21L0 13L-21 21Z" fill="#067aff" stroke="white" strokeWidth={5}
-        transform={'rotate(' + (north ? heading : 0) + ')'}/>
+        transform={'rotate(' + (north ? heading : 0) + ') scale('+radius/400+')'}/>
     </svg>
   )
 }
@@ -169,7 +176,7 @@ function altsGeoJson(route: Route, routes?: Route[], overview?: boolean) {
 }
 
 export default function MapView(props: Props) {
-  const { route, routes, motion, heading, overview = false, north, online, night = false } = props
+  const { route, routes, motion, heading, overview = false, joiningStart, north, online, night = false } = props
   const progress = useProgress(motion)
   const position = motion.fixTimestamp && !overview ? sampleRoute(route, progress) : props.position
   const full = props.full || overview
@@ -379,14 +386,23 @@ export default function MapView(props: Props) {
     const destination = new Marker({ element: pin, rotation: -45, offset: [0, -15] })
       .setLngLat(coords(route.points.at(-1)!))
       .addTo(map)
-    map.setZoom(full ? 16 : zoom)
+    let join: Marker | undefined
+    if (joiningStart) {
+      const start = document.createElement('div')
+      start.className = 'map-endpoint map-start'
+      start.textContent = 'A'
+      start.title = 'Route start'
+      join = new Marker({ element: start }).setLngLat(coords(route.points[0])).addTo(map)
+    }
+    map.setZoom(joiningStart ? (distance(latest.current.position, route.points[0]) < 50 ? 17.5 : 16.25) : full ? 16 : zoom)
     return () => {
       map.off('rotate', rotate)
       car.remove()
+      join?.remove()
       destination.remove()
       arrow.current = null
     }
-  }, [map, route, full, overview, bounds, zoom])
+  }, [map, route, full, overview, bounds, zoom, joiningStart])
   useEffect(() => {
     if (!map || map !== current.current || !arrow.current) return
     if (hidden && distance(position, { lat: map.getCenter().lat, lon: map.getCenter().lng }) < 65) return

@@ -34,7 +34,9 @@ Open the preview URL in a browser. Serve the files over HTTP on localhost or HTT
 
 Type a name or a category such as **petrol**, **farmasi** or **coffee**. Atlas combines Photon with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 Malaysian listings. Suggestions are sorted by straight-line distance from GPS, then by the selected start or map centre when GPS is unavailable. Choose **Nearest to me** to get a fresh location. Tap the search icon or press Enter to include extra OpenStreetMap listings and their recorded opening hours when available.
 
-For in-app Google listings, add a website-restricted browser key under **Settings → Google Maps places**. Enable Maps JavaScript API and [Places UI Kit](https://developers.google.com/maps/documentation/javascript/places-ui-kit/overview) for that key. Google may charge for requests. Enter a name, select **Google Maps**, then select a result to view its photos and hours when available. Choose **Use this place** to route to its pin. Atlas uses your query as the label. Without a key, the Google Maps link opens a search in a separate tab.
+**Search Google Maps** opens your search in Google Maps without an API key. After selecting a business, use **Photos & hours on Google Maps** to look up the branch by name and area. Check the address before setting off.
+
+For optional in-app Google listings, enable billing, Maps JavaScript API and [Places UI Kit](https://developers.google.com/maps/documentation/javascript/places-ui-kit/get-started) in Google Cloud. Restrict a browser key to the website and those services. Under **Settings → Google Maps places**, paste the key or select **Import JSON** and choose a private file containing only `{"googleApiKey":"YOUR_BROWSER_KEY"}`. Keep it outside the public website. Google may charge for requests. Select **Google Maps** in search, choose a result to view its photos and hours when available, then choose **Use this place** to route to its pin. Atlas uses your query as the label.
 
 For unlisted businesses, choose **Drop a pin for this place** and tap the entrance. Coordinates, full map links with a pin and shared names also work. Short links without a name or coordinates cannot be resolved locally. Check the selected location before driving.
 
@@ -46,6 +48,8 @@ The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road bet
 2. Select **Show routes & tolls** to see the full route, travel time and distance. **Directions** lists every turn. **Edit** keeps both endpoints available for changes.
 3. **Start GPS** uses the device position. If you are away from your chosen start, the route stays fixed until you join the road at A. **Start from my location** explicitly replaces A with your current position and recalculates to B.
 4. Active GPS navigation shows 3D guidance, requests a screen wake lock on supported devices and recalculates after departures from the route. Tap the turn card for directions or expand the minimap to fit the route. **End** returns to the home map.
+
+When parked beside a mapped road, the starting point **A** can be a short distance away. Atlas shows the gap and the planned trip estimate. Turn guidance starts automatically when GPS matches the road. After a missed turn, Atlas retries while it has a fresh GPS position and a connection. **Retry** requests another calculation if needed.
 
 The coloured ribbon follows the route. Cyan tiles show recommended lanes, white arrows indicate other valid choices and grey arrows show other markings. An unmarked approach has no lane recommendation. GPS cannot determine the exact lane occupied. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 

@@ -90,15 +90,16 @@ function App() {
       nav.waitingForStart ||
       (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
-  const showMap = full || !!nav?.offRoute
+  const locatingRoad = !!nav?.offRoute || !!nav?.joiningStart
+  const showMap = full || locatingRoad
   const editRoute = () => {
     if (!nav) return
     plan({ From: nav.route.origin, To: nav.route.destination })
   }
   useKeepScreenOn(nav?.mode === 'live')
   useEffect(() => {
-    if (nav?.gps === 'outside' || (nav?.offRoute && !nav.rerouting)) guidance.stop()
-  }, [nav?.gps, nav?.offRoute, nav?.rerouting])
+    if (nav?.gps === 'outside' || (locatingRoad && !nav?.rerouting)) guidance.stop()
+  }, [nav?.gps, locatingRoad, nav?.rerouting])
   useEffect(() => {
     guidance.configure({ presetId: s.voiceId, volume: s.muted ? 0 : s.volume })
     if (s.muted) guidance.stop()
@@ -219,6 +220,7 @@ function App() {
               routes={routes}
               onSelectRoute={pickRoute}
               overview={overview}
+              joiningStart={nav.joiningStart}
               position={nav.position}
               motion={nav.motion}
               heading={nav.heading}
@@ -248,9 +250,9 @@ function App() {
           ) : (
             <>
               <div className="next">
-                <Instruction nav={nav} unit={s.distanceUnit} details={details} />
+                <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} />
               </div>
-              {!nav.offRoute && <div className="modes glass">
+              {!locatingRoad && <div className="modes glass">
                 <button
                   aria-label={full ? '3D driving view' : '2D map'}
                   title={full ? '3D driving view' : '2D map'}

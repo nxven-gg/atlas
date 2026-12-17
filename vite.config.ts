@@ -9,6 +9,12 @@ export default defineConfig({
   plugins: [
     react(),
     {
+      name: 'atlas-private-settings',
+      configResolved(config) {
+        config.server.fs.deny.push('**/.local/**', '**/atlas-google.json')
+      },
+    },
+    {
       name: 'atlas-offline-shell',
       apply: 'build',
       writeBundle(options) {

@@ -276,6 +276,20 @@ export async function searchNominatim(
   )
 }
 
-export function googleMapsSearchUrl(query: string) {
-  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query.trim() + ' Malaysia')
+export function googleMapsSearchUrl(search: string | Place) {
+  const url = new URL('https://www.google.com/maps/search/?api=1')
+  if (typeof search === 'string') {
+    url.searchParams.set('query', search.trim() + ' Malaysia')
+  } else if (search.googlePlaceId) {
+    url.searchParams.set('query', search.name)
+    url.searchParams.set('query_place_id', search.googlePlaceId)
+  } else if (search.source === 'Pin' || search.source === 'Google' || search.device) {
+    url.searchParams.set('query', search.lat + ',' + search.lon)
+  } else {
+    // Overture puts its category before the town and state.
+    const address = search.source === 'Overture'
+      ? search.detail?.split(' · ').slice(1).join(', ') : search.detail
+    url.searchParams.set('query', [search.name, address, 'Malaysia'].filter(Boolean).join(', '))
+  }
+  return url.href
 }

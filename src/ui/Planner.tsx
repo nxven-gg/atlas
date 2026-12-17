@@ -47,6 +47,17 @@ function currentLocation(fix: Fix): Place {
   return { lat: fix.lat, lon: fix.lon, name: 'Current location', device: true }
 }
 
+function MapsLink({ search }: { search: string | Place }) {
+  const pin = typeof search !== 'string' && !search.googlePlaceId &&
+    (search.source === 'Pin' || search.source === 'Google')
+  return (
+    <a className="chip-action" href={googleMapsSearchUrl(search)} target="_blank" rel="noreferrer">
+      <ExternalLink size={16} />
+      {typeof search === 'string' ? 'Search Google Maps' : pin ? 'Open pin in Google Maps' : 'Photos & hours on Google Maps'}
+    </a>
+  )
+}
+
 export function Planner({
   settings,
   update,
@@ -383,6 +394,7 @@ export function Planner({
           {!gps && <button className="chip-action" onClick={() => void locateNearby()}>
             <LocateFixed size={17} /> Nearest to me
           </button>}
+          <MapsLink search={query} />
         </div>
       )}
       {busy && (
@@ -417,10 +429,16 @@ export function Planner({
       {destination && !saveAs && (
         <div className="chosen-stop">
           <MapPin size={18} />
-          <span>{destination.detail || destination.name}</span>
+          <span>
+            {destination.detail || destination.name}
+            {destination.hours && <small className="selected-hours"><Clock3 size={15} /> {destination.hours}</small>}
+          </span>
           {!destination.googlePlaceId && <SavedButton place={destination} saved={settings.saved} update={update} />}
         </div>
       )}
+      {destination && !destination.device && !saveAs && !query && <div className="planner-quick-actions">
+        <MapsLink search={destination} />
+      </div>}
       {useGoogle && googleQuery && <GoogleSearch key={googleQuery} query={googleQuery}
         apiKey={settings.googleApiKey!} unit={settings.distanceUnit} bias={bias} choose={choose} />}
       {!useGoogle && <div className="results">{results(rankResults(query,places,bias), 'search')}</div>}
@@ -430,17 +448,6 @@ export function Planner({
             <ClipboardPaste size={15} />
             Paste Google Maps link
           </button>
-        )}
-        {canSearch && !useGoogle && (
-          <a
-            className="chip-action"
-            href={googleMapsSearchUrl(query)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <ExternalLink size={15} />
-            Photos &amp; hours on Google Maps
-          </a>
         )}
       </div>
       {onPick && !saveAs && (

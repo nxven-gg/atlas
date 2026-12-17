@@ -1,4 +1,6 @@
 /* Keep the horizon clear between the maneuver and the route strip. */
+.key-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.key-actions button { display: flex; gap: 7px; align-items: center; min-height: 44px; font-size: 14px }
 .offline-save {
   display: flex;
   gap: 10px;
@@ -141,9 +143,16 @@
 }
 .drive .then-step .signal-pin { scale: 0.83 }
 .drive .map-car { z-index: 1; pointer-events: none }
-.drive .recovery { display: flex; flex-flow: column; align-items: flex-start; gap: 4px }
-.drive .recovery strong { font: 800 20px Manrope }
-.drive .recovery span { font-size: 14px; line-height: 1.35 }
+.drive[data-theme] .instruction.recovery { display: flex; gap: 12px; text-align: left; height: auto }
+.drive .recovery > div { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.drive .recovery strong { font: 800 18px/1.25 Manrope; display: block }
+.drive .recovery span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.35 }
+.drive .start-pin, .drive .retry-route {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; min-width: 44px; color: #0c2149; background: var(--lit);
+  border-radius: 14px; font: 800 18px Manrope;
+}
+.drive .retry-route { padding: 0 12px; font-size: 14px }
 .drive .mini {
   left: var(--inset);
   right: var(--right);

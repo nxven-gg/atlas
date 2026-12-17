@@ -10,6 +10,7 @@ import {
   ArrowUpFromDot,
   MapPin,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react'
 import { useProgress } from '../navigation/useProgress'
 import type { Maneuver } from '../types'
@@ -98,10 +99,12 @@ export function Instruction({
   nav,
   unit,
   details,
+  online,
 }: {
   nav: Drive
   unit: Settings['distanceUnit']
   details: () => void
+  online: boolean
 }) {
   const { next, afterNext } = nav
   const progress = useProgress(nav.motion)
@@ -113,12 +116,33 @@ export function Instruction({
   const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
   const showLanes = nav.gps === 'tracking' && nav.progress >= (next.lanePreviewStart ?? next.laneStart ?? next.at - 120) &&
     (!nav.laneCount || nav.laneCount === next.lanes?.length)
-  if (nav.offRoute) return (
-    <div className="instruction recovery" role="status">
-      <strong>{nav.rerouting ? 'Finding a new route…' : 'Off route'}</strong>
-      <span>{nav.error || 'Follow road signs. Guidance will resume on the new route.'}</span>
-    </div>
-  )
+  if (nav.startDistance != null) {
+    const startRoad = nav.route.startRoad || nav.route.segments?.[0]?.name
+    return (
+      <button className="instruction recovery" onClick={details}>
+        <b className="start-pin">A</b>
+        <div>
+          <strong>Route start · {formatDistance(nav.startDistance, unit)} away</strong>
+          <span>Guidance starts when you join {startRoad || 'the blue route'}.</span>
+        </div>
+        <ChevronRight size={18} />
+      </button>
+    )
+  }
+  if (nav.offRoute) {
+    const retry = online && !nav.rerouting && nav.gps === 'tracking'
+    return (
+      <div className="instruction recovery">
+        <div role="status">
+          <strong>{nav.rerouting ? 'Finding a new route…' : !online ? 'Offline' : nav.error ? 'Guidance paused' : 'Checking your route…'}</strong>
+          <span>{nav.error || 'Follow road signs while Atlas checks your position.'}</span>
+        </div>
+        {retry && <button className="retry-route" onClick={nav.retryRoute}>
+          <RefreshCw size={16} /> Retry
+        </button>}
+      </div>
+    )
+  }
   return (
     <>
       <button className={'instruction glass' + (imminent ? ' imminent' : '')}

@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseSharedInput, parseShareParams, googleSelection } from './googlePlaces'
+import { parseSharedInput, parseShareParams, googleSelection, googleMapsSearchUrl } from './googlePlaces'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Google Maps sharing and Google Places', () => {
+  it('opens keyless Google Maps searches for the selected branch, Google ID or exact dropped pin', () => {
+    const place = { name: 'Café A & B', lat: 3.1, lon: 101.4, detail: 'Cafe · Shah Alam · Selangor' }
+    const params = new URL(googleMapsSearchUrl({ ...place, source: 'Overture' })).searchParams
+    expect(params.get('query')).toBe('Café A & B, Shah Alam, Selangor, Malaysia')
+    expect(params.has('key')).toBe(false)
+    expect(new URL(googleMapsSearchUrl({ ...place, source: 'Pin' })).searchParams.get('query')).toBe('3.1,101.4')
+    expect(new URL(googleMapsSearchUrl({ ...place, googlePlaceId: 'map-id' })).searchParams.get('query_place_id')).toBe('map-id')
+  })
   it('parses Google Maps place URLs with @lat,lon and !3d!4d coordinates', () => {
     const withData = parseSharedInput(
       'https://www.google.com/maps/place/Suria+KLCC/@3.1579,101.7117,17z/data=!3d3.1579!4d101.7117',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
   CarFront,
@@ -11,6 +11,7 @@ import {
   Moon,
   RotateCcw,
   Sun,
+  Upload,
 } from 'lucide-react'
 import { ThemeManager } from '../world'
 import { defaultCamera, type Settings } from '../storage'
@@ -107,6 +108,57 @@ function Install() {
       <p className="muted">
         ATLAS stores your saved places, settings and voice packs on this device. Maps, search and new routes
         need a connection.
+      </p>
+    </>
+  )
+}
+
+function GoogleKey({ settings, update }: Pick<Props, 'settings' | 'update'>) {
+  const file = useRef<HTMLInputElement>(null)
+  const [message, notify] = useState('')
+  async function importKey(input: HTMLInputElement) {
+    const selected = input.files?.[0]
+    input.value = ''
+    if (!selected) return
+    try {
+      if (selected.size > 4096) throw new Error()
+      const data = JSON.parse(await selected.text())
+      const key = typeof data?.googleApiKey === 'string' ? data.googleApiKey.trim() : ''
+      if (!/^[A-Za-z0-9_-]{20,128}$/.test(key) || Object.keys(data).length !== 1) throw new Error()
+      update({ googleApiKey: key })
+      notify('Key imported on this device. Choose Google Maps in search to try it.')
+    } catch {
+      // A parser error can contain parts of a credential. Never display it.
+      notify('Choose atlas-google.json with a single filled googleApiKey field.')
+    }
+  }
+  return (
+    <>
+      <h3>Google Maps places</h3>
+      <div className="place api-key-box">
+        <input type="password" aria-label="Google Places API key" autoComplete="off"
+          placeholder="Optional Google Maps browser key"
+          value={settings.googleApiKey ?? ''}
+          onChange={e => {
+            notify('')
+            update({ googleApiKey: e.target.value.trim() || undefined })
+          }}
+        />
+      </div>
+      <input type="file" ref={file} accept=".json,application/json" hidden
+        aria-label="Google key file" onChange={e => void importKey(e.currentTarget)} />
+      <div className="key-actions">
+        <button className="link" onClick={() => file.current?.click()}><Upload size={17} /> Import JSON</button>
+        {settings.googleApiKey && <button className="link" onClick={() => {
+          update({ googleApiKey: undefined })
+          notify('Key removed. Reload to unload Google Maps.')
+        }}>Remove key</button>}
+      </div>
+      {message && <p role="status">{message}</p>}
+      <p className="muted">
+        Use a Google Maps browser key restricted to {location.origin}/* with billing, Maps JavaScript API
+        and Places UI Kit enabled. Google may charge for searches and details. Atlas reads the file locally
+        and sends the key to Google when you choose Google Maps. Reload after changing keys.
       </p>
     </>
   )
@@ -368,21 +420,7 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
         change={(avoidHighways) => update({ preferences: { ...s.preferences, avoidHighways } })}
       />
       <p className="muted">These preferences apply when a suitable alternative is available.</p>
-      <h3>Google Maps places</h3>
-      <div className="place api-key-box">
-        <input
-          type="password"
-          aria-label="Google Places API key"
-          placeholder="Optional Google Places API key"
-          value={s.googleApiKey ?? ''}
-          onChange={(e) => update({ googleApiKey: e.target.value.trim() || undefined })}
-        />
-      </div>
-      <p className="muted">
-        Optional. Use a browser key restricted to this site with Maps JavaScript API and Places UI Kit enabled.
-        Google may bill your account for searches and details. The key stays in this browser and is sent to
-        Google when you choose Google Maps. Reload after changing keys.
-      </p>
+      <GoogleKey settings={s} update={update} />
       <button className="row" onClick={() => open('Install ATLAS')}>
         <Download />
         <span>Install ATLAS</span>

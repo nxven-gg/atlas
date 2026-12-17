@@ -1,6 +1,6 @@
 import type { Maneuver, Route, RoutePreferences, VoiceEvent } from '../types'
 import { bearing, distance, matchPosition, remainingSeconds, sampleRoute, validPoint } from './geo'
-import { watchLocation, type Fix, type GpsState } from './geolocation'
+import { locate, watchLocation, type Fix, type GpsState } from './geolocation'
 import { inMalaysia } from './malaysia'
 import { calculateRoute } from './providers'
 import { displayProgress, routeCourse, travelFix } from './motion'
@@ -14,6 +14,7 @@ type State = {
   route: Route
   mode: 'preview' | 'live' | 'arrived'
   waitingForStart: boolean
+  joiningStart: boolean
   progress: number
   gps: GpsState
   fix: Fix | null
@@ -27,6 +28,7 @@ function preview(route: Route): State {
     route,
     mode: 'preview',
     waitingForStart: false,
+    joiningStart: false,
     progress: 0,
     fix: null,
     gps: 'idle',
@@ -56,7 +58,7 @@ export function guidance(state: State) {
       : undefined
   const section = route.segments?.find((part) => part.start <= progress && part.end > progress)
   const onRoute =
-    mode === 'preview' || (state.gps === 'tracking' && !state.offRoute && !state.waitingForStart)
+    mode === 'preview' || (state.gps === 'tracking' && !state.offRoute && !state.waitingForStart && !state.joiningStart)
   const currentRoad =
     section && 'name' in section
       ? section.name
@@ -76,6 +78,7 @@ export function guidance(state: State) {
   return {
     ...state,
     position,
+    startDistance: state.joiningStart && liveFix ? distance(liveFix, route.points[0]) : undefined,
     speed,
     fixTimestamp,
     motion,
@@ -98,6 +101,8 @@ export class Navigator {
   private listeners = new Set<() => void>()
   private stopWatch?: () => void
   private timeout?: ReturnType<typeof setTimeout>
+  private refresh?: ReturnType<typeof setTimeout>
+  private retryTimer?: ReturnType<typeof setTimeout>
   private request?: AbortController
   private generation = 0
   private misses = 0
@@ -129,6 +134,8 @@ export class Navigator {
   }
 
   private cancelRouteRequest() {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     this.request?.abort()
     this.request = undefined
   }
@@ -138,6 +145,9 @@ export class Navigator {
     this.stopWatch?.()
     this.stopWatch = undefined
     clearTimeout(this.timeout)
+    clearTimeout(this.refresh)
+    globalThis.removeEventListener?.('online', this.retryRoute)
+    globalThis.removeEventListener?.('offline', this.disconnected)
     this.cancelRouteRequest()
     this.firstFix = true
     this.lastRecalculation = -Infinity
@@ -165,6 +175,7 @@ export class Navigator {
     const fail = (gps: 'denied' | 'unavailable', error: string) => {
       if (token !== this.generation || !this.state) return
       clearTimeout(this.timeout)
+      clearTimeout(this.refresh)
       this.cancelRouteRequest()
       if (gps === 'denied') {
         this.dispose()
@@ -173,29 +184,37 @@ export class Navigator {
         this.update({ gps, error, rerouting: false, fix: null })
       }
     }
-    try {
-      const stopWatch = watchLocation(
-        this.options.highAccuracy,
-        (fix) => {
-          if (token !== this.generation) return
-          if (!Number.isFinite(fix.timestamp) || fix.timestamp <= lastTimestamp) return
-          if (Date.now() - fix.timestamp > 20_000) {
-            fail('unavailable', 'GPS position expired. Waiting for a new position.')
-            return
-          }
-          lastTimestamp = fix.timestamp
-          clearTimeout(this.timeout)
-          this.timeout = setTimeout(
-            () => fail('unavailable', 'GPS signal lost. Waiting for a new position.'),
-            20000,
-          )
-          this.positionChanged(travelFix(fix, this.state?.fix ?? null))
-        },
-        fail,
+    const receive = (fix: Fix) => {
+      if (token !== this.generation || !Number.isFinite(fix.timestamp) || fix.timestamp <= lastTimestamp) return
+      const age = Math.max(0, Date.now() - fix.timestamp)
+      if (age >= 20_000) {
+        fail('unavailable', 'GPS position expired. Waiting for a new position.')
+        return
+      }
+      lastTimestamp = fix.timestamp
+      clearTimeout(this.timeout)
+      clearTimeout(this.refresh)
+      this.timeout = setTimeout(
+        () => fail('unavailable', 'GPS signal lost. Waiting for a new position.'),
+        20_000 - age,
       )
+      this.positionChanged(travelFix(fix, this.state?.fix ?? null))
+      // A stationary browser may stop sending watchPosition events. Ask for a
+      // fresh position before the old one expires. Never invent a new timestamp.
+      if (token === this.generation && this.state?.gps === 'tracking' && (fix.speed ?? 0) < 1.5) {
+        this.refresh = setTimeout(() => {
+          void locate(this.options.highAccuracy).then(receive, () => {})
+        }, Math.max(1000, 12_000 - age))
+      }
+    }
+    try {
+      globalThis.addEventListener?.('online', this.retryRoute)
+      globalThis.addEventListener?.('offline', this.disconnected)
+      const stopWatch = watchLocation(this.options.highAccuracy, receive, fail)
       if (token === this.generation) this.stopWatch = stopWatch
       else stopWatch()
     } catch (error) {
+      this.dispose()
       this.update({ mode: 'preview', gps: 'unavailable', error: (error as Error).message })
     }
   }
@@ -222,6 +241,7 @@ export class Navigator {
         gps: 'outside',
         fix: null,
         waitingForStart: false,
+        joiningStart: false,
         rerouting: false,
         offRoute: false,
         error: 'GPS guidance paused. Your position is outside Malaysia.',
@@ -243,23 +263,46 @@ export class Navigator {
         fix = { ...fix, heading: routeCourse(route, match.progress) }
       }
     }
+    // Valhalla starts on a drivable edge. A parked phone can be several
+    // metres away on an unmapped driveway even with excellent GPS accuracy.
+    const offThreshold = Math.max(17, fix.accuracy * 1.35)
+    const toStart = distance(fix, route.points[0])
+    const originGap = distance(route.origin, route.points[0])
+    const atOrigin = distance(fix, route.origin) <= Math.max(12, Math.min(25, fix.accuracy))
+    const parkedNearStart = (fix.speed ?? 0) < 1.5 && toStart <= 35
+    const approachingStart = this.state.joiningStart && toStart <= Math.max(35, originGap + 8) &&
+      (heading === undefined || Math.cos((heading - bearing(fix, route.points[0])) * Math.PI / 180) > 0)
+    // Require a closer match once we show the starting road to avoid bouncing
+    // between the driving and parking views on successive readings.
+    const joining = this.state.joiningStart
+    if ((this.firstFix || progress < 5) && match.offset > (joining ? 12 : offThreshold) && toStart <= 120 &&
+        (parkedNearStart || approachingStart || (this.firstFix && atOrigin))) {
+      this.cancelRouteRequest()
+      this.misses = 0
+      this.update({
+        gps: 'tracking', fix, waitingForStart: false, joiningStart: true,
+        rerouting: false, offRoute: false, error: null,
+      })
+      return
+    }
     // A manually planned trip may start in another city. Never overwrite it with
     // a route from the device, even if GPS happens to be on a later leg.
     if (
       manualStart &&
-      (distance(fix, route.points[0]) > 100 ||
+      (toStart > 100 ||
         match.progress > 150 ||
-        match.offset > Math.max(30, fix.accuracy * 1.35))
+        match.offset > offThreshold)
     ) {
       this.update({
         gps: 'tracking',
         fix,
         waitingForStart: true,
+        joiningStart: false,
         error: 'Go to the selected start or change your starting point to your current location.',
       })
       return
     }
-    const tracking = { gps: 'tracking' as const, fix, waitingForStart: false }
+    const tracking = { gps: 'tracking' as const, fix, waitingForStart: false, joiningStart: false }
     const reversing =
       !this.firstFix &&
       heading !== undefined &&
@@ -276,7 +319,6 @@ export class Navigator {
       (fix.speed ?? 0) > 4 &&
       match.offset > Math.max(10, fix.accuracy * 1.45) &&
       (match.alignment < 0.35 || atTurn)
-    const offThreshold = Math.max(17, fix.accuracy * 1.35)
     if (reversing || diverging || match.offset > offThreshold) {
       this.misses++
       const previousFix = this.state.fix
@@ -285,21 +327,18 @@ export class Navigator {
         previousFix.accuracy <= 12 && distance(previousFix, fix) < delta * 55 &&
         heading !== undefined && Math.cos((bearing(previousFix, fix) - heading) * Math.PI / 180) > 0.8 &&
         (diverging || match.offset > Math.max(20, fix.accuracy * 2.5))
-      const offline = globalThis.navigator?.onLine === false
-      const due = !offline && performance.now() - this.lastRecalculation >=
-        Math.min(30_000, 1500 * 2 ** Math.min(this.attempts, 5))
-      const shouldRoute = !rerouting && due && (missedTurn || this.misses >= 2 || match.offset > 85)
       this.update({
         ...tracking,
         offRoute: true,
-        error: offline ? 'Off route · Reconnect for a new route' : !due && !rerouting ? this.state.error : null,
+        error: this.state.offRoute && this.state.gps === 'tracking' ? this.state.error : null,
       })
-      if (shouldRoute) void this.recalculate(fix)
+      if (!rerouting) this.scheduleRetry(missedTurn || this.misses >= 2 || match.offset > 85 ? 0 : 1000)
       return
     }
     this.cancelRouteRequest()
     this.misses = 0
     this.attempts = 0
+    this.lastRecalculation = -Infinity
     const remaining = route.meters - match.progress
     const arrived =
       remaining <= 18 && fix.accuracy <= 30 && distance(fix, route.points[route.points.length - 1]) <= 22
@@ -312,6 +351,31 @@ export class Navigator {
       offRoute: false,
       error: null,
     })
+  }
+
+  private disconnected = () => {
+    if (!this.state?.offRoute || this.state.gps !== 'tracking') return
+    this.cancelRouteRequest()
+    this.update({ rerouting: false, error: 'Reconnect for a new route.' })
+  }
+
+  private scheduleRetry(confirmationMs = 0) {
+    if (globalThis.navigator?.onLine === false) return this.disconnected()
+    const cooldown = Math.min(30_000, 1500 * 2 ** Math.min(this.attempts, 5))
+    const wait = Math.max(confirmationMs, this.lastRecalculation + cooldown - performance.now())
+    if (wait <= 0) return this.retryRoute()
+    // One deadline per attempt, even if no second GPS callback arrives.
+    this.retryTimer ??= setTimeout(this.retryRoute, wait)
+  }
+
+  retryRoute = () => {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    const state = this.state
+    if (!state || state.mode !== 'live' || state.gps !== 'tracking' || state.rerouting ||
+        !state.offRoute || !state.fix || Date.now() - state.fix.timestamp >= 20_000) return
+    if (globalThis.navigator?.onLine === false) return this.disconnected()
+    void this.recalculate(state.fix)
   }
 
   private async recalculate(fix: Fix) {
@@ -350,6 +414,7 @@ export class Navigator {
       if (request.signal.aborted) return
       this.request = undefined
       this.update({ rerouting: false, error: (error as Error).message })
+      this.scheduleRetry()
     }
   }
 

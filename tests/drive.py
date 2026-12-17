@@ -12,6 +12,9 @@ def check_drive(page, url):
     requests = []
     def respond(request):
         requests.append(request.request.url)
+        if len(requests) == 2:
+            request.fulfill(status=500, body='Temporary outage')
+            return
         request.fulfill(json={"trip": {"summary":{"time": 120}, "legs":[{
             "shape":"gfg_Eyma_aE}CcJbAgCbAkC",
             "maneuvers":[
@@ -70,6 +73,13 @@ def check_drive(page, url):
     button("Start GPS").click()
     expect(button("Start from my location")).to_be_visible()
     assert len(requests) == 1
+    # Parked beside the route start, as on an unmapped driveway.
+    page.context.set_geolocation(dict(latitude=3.14994,longitude=101.712923,accuracy=3))
+    expect(page.locator(".recovery")).to_contain_text("Route start")
+    expect(page.locator(".map-start")).to_have_text("A")
+    expect(page.locator(".map-start")).to_have_css("width", "36px")
+    expect(page.locator(".stats")).not_to_contain_text("–")
+    assert len(requests) == 1
     page.context.set_geolocation(dict(latitude=3.14994,longitude=101.713133,accuracy=7))
     page.wait_for_selector(".badge.live")
     expect(page.locator(".driving-scene")).to_be_visible()
@@ -118,6 +128,15 @@ def check_drive(page, url):
     button("Fit whole route").click()
     button("Follow location").click()
     button("3D driving view").click()
+    # A missed road triggers recovery even when the browser sends just one fix.
+    page.context.set_geolocation(dict(latitude=3.14994,longitude=101.712593,accuracy=3))
+    expect(page.locator(".recovery")).to_contain_text("Guidance paused")
+    button("Retry").click()
+    expect(page.locator(".recovery")).to_contain_text("Route start")
+    assert len(requests) == 3
+    online_requests = len(requests)
+    page.context.set_geolocation(dict(latitude=3.14994,longitude=101.713133,accuracy=3))
+    expect(page.locator(".driving-scene")).to_be_visible()
     page.context.set_geolocation(dict(latitude=3.149951, longitude=101.713449, accuracy=8))
     button("Done").click()
     expect(button("Plan a drive")).to_be_visible()
@@ -137,7 +156,7 @@ def check_drive(page, url):
     button('Start GPS').click()
     expect(page.locator('.driving-scene')).to_be_visible()
     expect(page.locator('.mini .sketch')).to_be_visible()
-    assert len(requests) == 1
+    assert len(requests) == online_requests
     page.context.set_geolocation(dict(latitude=3.149951, longitude=101.713449, accuracy=8))
     button("Done").click()
     button("Saved").click()

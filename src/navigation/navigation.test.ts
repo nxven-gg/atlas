@@ -7,6 +7,7 @@ import { bearing, cumulativeDistances, distance, matchPosition, remainingSeconds
 import { locate } from './geolocation'
 import { providerClient } from './http'
 import { calculateRoute, parsePlaces, searchPlaces } from './providers'
+import * as routing from './providers'
 import { decodePolyline, parseTrip } from './valhalla'
 import { encodeRoute, parseBinaryTrip } from './valhallaPbf'
 
@@ -142,6 +143,7 @@ function binaryResponse(countries = ['MY'], crossesBorder = false) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -311,7 +313,7 @@ describe('navigation sessions', () => {
     }
     let timestamp = Date.now() - 1000
     vi.stubGlobal('navigator', { geolocation })
-    const atPosition = (latitude: number, longitude: number, accuracy: number, heading = 92, interval = 1) => {
+    const atPosition = (latitude: number, longitude: number, accuracy: number, heading = 92, interval = 1, speed = 14) => {
       timestamp += interval
       success({
         coords: {
@@ -319,7 +321,7 @@ describe('navigation sessions', () => {
           longitude,
           accuracy,
           heading,
-          speed: 14,
+          speed,
         },
         timestamp,
       } as GeolocationPosition)
@@ -563,6 +565,103 @@ describe('navigation sessions', () => {
     expect(engine.snapshot()?.rerouting).toBe(true)
     expect(events).toContain('recalculating')
     engine.stop()
+  })
+
+  it('keeps the estimate and actual parking position until the driver reaches the start road', async () => {
+    vi.useFakeTimers()
+    const calculate = vi.spyOn(routing, 'calculateRoute').mockRejectedValue(new Error('Unexpected reroute'))
+    const { engine, events, atPosition } = session()
+    const origin = { ...start, device: true, lon: start.lon - 0.00021 }
+    engine.preview({ ...liveRoute, origin })
+    engine.start()
+    atPosition(origin.lat, origin.lon, 3, 0, 1, 0)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(guidance(engine.snapshot()!)).toMatchObject({
+      joiningStart: true, offRoute: false, seconds: 60, speed: 0, currentRoad: undefined,
+      position: { lon: origin.lon }, progress: 0,
+    })
+    expect(guidance(engine.snapshot()!).startDistance).toBeCloseTo(23, 0)
+    expect(events).toEqual([])
+    expect(calculate).not.toHaveBeenCalled()
+    atPosition(start.lat, start.lon, 3, 0, 5000, 3)
+    expect(engine.snapshot()).toMatchObject({ joiningStart: false, offRoute: false, gps: 'tracking' })
+    expect(events).toContain('junction')
+    engine.stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('retries without another GPS callback and accepts a new route beginning at a nearby road', async () => {
+    vi.useFakeTimers()
+    const { engine, atPosition, report } = session()
+    const here = { ...start, device: true, lon: start.lon + 0.00055 }
+    const snapped = points.map(p => ({ ...p, lon: here.lon + 0.0002 }))
+    const replacement = { ...liveRoute, origin: here, points: snapped }
+    const calculate = vi.spyOn(routing, 'calculateRoute')
+      .mockRejectedValueOnce(new Error('Temporary outage'))
+      .mockResolvedValue(replacement)
+    engine.preview(liveRoute)
+    engine.start()
+    report(100)
+    atPosition(here.lat, here.lon, 3, 0, 1000, 0)
+    expect(engine.snapshot()?.offRoute).toBe(true)
+    expect(calculate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1001)
+    expect(engine.snapshot()?.error).toBe('Temporary outage')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calculate).toHaveBeenCalledTimes(2)
+    expect(engine.snapshot()).toMatchObject({ joiningStart: true, offRoute: false, error: null })
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(calculate).toHaveBeenCalledTimes(2)
+    atPosition(snapped[0].lat, snapped[0].lon, 3, 0, 8000, 2)
+    expect(engine.snapshot()).toMatchObject({ joiningStart: false, offRoute: false, route: replacement })
+    engine.stop()
+  })
+
+  it('retries on reconnect and cancels the scheduled retry on rejoining the route', async () => {
+    vi.useFakeTimers()
+    const target = new EventTarget()
+    vi.stubGlobal('addEventListener', target.addEventListener.bind(target))
+    vi.stubGlobal('removeEventListener', target.removeEventListener.bind(target))
+    const calculate = vi.spyOn(routing, 'calculateRoute').mockRejectedValue(new Error('Try later'))
+    const { engine, report } = session()
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+    engine.preview(liveRoute)
+    engine.start()
+    report(80)
+    report(81, 4, 0.0005)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(calculate).not.toHaveBeenCalled()
+    Object.defineProperty(navigator, 'onLine', { value: true })
+    target.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calculate).toHaveBeenCalledOnce()
+    report(82)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(calculate).toHaveBeenCalledOnce()
+    engine.stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('allows one manual retry at a time and never sends a stale or cancelled position', async () => {
+    vi.useFakeTimers()
+    const { engine, report } = session()
+    const calculate = vi.spyOn(routing, 'calculateRoute').mockRejectedValue(new Error('No route'))
+    engine.preview(liveRoute)
+    engine.start()
+    report(80)
+    report(85, 4, 0.0004)
+    engine.retryRoute()
+    engine.retryRoute()
+    await vi.advanceTimersByTimeAsync(1001)
+    expect(calculate).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(20000)
+    const count = calculate.mock.calls.length
+    expect(engine.snapshot()?.gps).toBe('unavailable')
+    engine.retryRoute()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(calculate).toHaveBeenCalledTimes(count)
+    engine.stop()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('starts a new route quickly on persistent deviation and rematches the latest fix', async () => {
