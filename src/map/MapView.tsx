@@ -14,6 +14,7 @@ interface Props {
   hidden?: boolean
   overview?: boolean
   joiningStart?: boolean
+  hidePosition?: boolean
   route: Route
   routes?: Route[]
   onSelectRoute?: (route: Route) => void
@@ -118,11 +119,17 @@ function RouteOutline({
   )
 }
 
-function Sketch({ position, route, heading, north, full, motion, joiningStart }: Props) {
+function midpoint(a: Point, b: Point) {
+  return { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 }
+}
+
+function Sketch({ position, route, heading, north, full, motion, joiningStart, hidePosition }: Props) {
+  const frameStart = joiningStart && !full
+  const center = frameStart ? midpoint(position, route.points[0]) : position
   const latScale = 111195
   const scale = Math.cos((position.lat * Math.PI) / 180)
   const point = (p: Point) =>
-    [(p.lon - position.lon) * scale * latScale, (position.lat - p.lat) * latScale].join(',')
+    [(p.lon - center.lon) * scale * latScale, (center.lat - p.lat) * latScale].join(',')
   const index = Math.floor(motion.progress / 500)
   const local = useMemo(() => {
     const start = route.distances.findIndex(d => d >= index * 500 - 1200)
@@ -130,24 +137,31 @@ function Sketch({ position, route, heading, north, full, motion, joiningStart }:
     return route.points.slice(Math.max(0, start-1), end < 0 ? undefined : end+1)
   }, [route, index])
   const points = local.map(point).join(' ')
-  const radius = joiningStart ? Math.max(60, distance(position, route.points[0]) * 1.6) : 400
-  const view = [-radius, -radius * 1.2, radius * 2, radius * 2].join(' ')
+  const gap = distance(position, route.points[0])
+  const radius = frameStart ? Math.max(10, gap) : joiningStart ? Math.max(60, gap * 1.6) : 400
+  const size = radius / (frameStart ? 140 : 400)
+  const view = [-radius, -radius * (frameStart ? 1 : 1.2), radius * 2, radius * 2].join(' ')
+  const rotation = north ? 0 : -heading
   return (
-    <svg className="sketch" viewBox={full ? view : '-340 -135 680 215'}
-      preserveAspectRatio={full ? 'xMidYMid meet' : 'xMidYMid slice'} strokeLinejoin="round" strokeLinecap="round">
-      <g transform={'rotate(' + (north ? 0 : -heading) + ')'} fill="none">
-        <polyline points={points} stroke="#081937" strokeWidth={19 * radius / 400} />
-        <polyline points={points} stroke="#19caff" strokeWidth={11 * radius / 400} />
+    <svg className="sketch" viewBox={full || frameStart ? view : '-340 -135 680 215'}
+      preserveAspectRatio={full || frameStart ? 'xMidYMid meet' : 'xMidYMid slice'} strokeLinejoin="round" strokeLinecap="round">
+      <g transform={'rotate(' + rotation + ')'} fill="none">
+        <polyline points={points} stroke="#081937" strokeWidth={19 * size} />
+        <polyline points={points} stroke="#19caff" strokeWidth={11 * size} />
         {route.signals?.filter(at => Math.abs(at-motion.progress) < 550).map(at => (
-          <circle key={at} transform={'translate('+point(sampleRoute(route,at))+') scale('+radius/400+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
+          <circle key={at} transform={'translate('+point(sampleRoute(route,at))+') scale('+size+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
         ))}
-        {joiningStart && <g transform={'translate('+point(route.points[0])+') rotate('+(north ? 0 : heading)+') scale('+radius/400+')'}>
+        {joiningStart && <g transform={'translate('+point(route.points[0])+') rotate('+(-rotation)+') scale('+size+')'}>
           <circle r="32" fill="#105bde" stroke="white" strokeWidth="5" />
           <text textAnchor="middle" y="11" fill="white" fontSize="32" fontWeight="800">A</text>
         </g>}
+        {!hidePosition && <g transform={'translate('+point(position)+') rotate('+heading+') scale('+size+')'}
+          fill="#067aff" stroke="white" strokeWidth={5}>
+          {joiningStart && (motion.speed ?? 0) < 1.2
+            ? <circle r="20" />
+            : <path d="M0 -28L21 21L0 13L-21 21Z" />}
+        </g>}
       </g>
-      <path d="M0 -28L21 21L0 13L-21 21Z" fill="#067aff" stroke="white" strokeWidth={5}
-        transform={'rotate(' + (north ? heading : 0) + ') scale('+radius/400+')'}/>
     </svg>
   )
 }
@@ -176,7 +190,7 @@ function altsGeoJson(route: Route, routes?: Route[], overview?: boolean) {
 }
 
 export default function MapView(props: Props) {
-  const { route, routes, motion, heading, overview = false, joiningStart, north, online, night = false } = props
+  const { route, routes, motion, heading, overview = false, joiningStart, hidePosition, north, online, night = false } = props
   const progress = useProgress(motion)
   const position = motion.fixTimestamp && !overview ? sampleRoute(route, progress) : props.position
   const full = props.full || overview
@@ -394,7 +408,7 @@ export default function MapView(props: Props) {
       start.title = 'Route start'
       join = new Marker({ element: start }).setLngLat(coords(route.points[0])).addTo(map)
     }
-    map.setZoom(joiningStart ? (distance(latest.current.position, route.points[0]) < 50 ? 17.5 : 16.25) : full ? 16 : zoom)
+    map.setZoom(full ? 16 : zoom)
     return () => {
       map.off('rotate', rotate)
       car.remove()
@@ -405,15 +419,38 @@ export default function MapView(props: Props) {
   }, [map, route, full, overview, bounds, zoom, joiningStart])
   useEffect(() => {
     if (!map || map !== current.current || !arrow.current) return
+    arrow.current.getElement().style.visibility = hidePosition ? 'hidden' : ''
+    if (hidePosition) return
     if (hidden && distance(position, { lat: map.getCenter().lat, lon: map.getCenter().lng }) < 65) return
+    arrow.current.getElement().classList.toggle('parked', !!joiningStart && (motion.speed ?? 0) < 1.2)
     arrow.current.setLngLat(coords(position)).setRotation(heading - map.getBearing())
+    if (joiningStart && follow && !overview) {
+      // Frame both the real fix and A even when the road is behind the
+      // driver. Keep their separation inside the short side after rotation.
+      const start = route.points[0]
+      const center = midpoint(position, start)
+      const units = MercatorCoordinate.fromLngLat(coords(center)).meterInMercatorCoordinateUnits()
+      const gap = Math.max(1, distance(position, start))
+      const frame = () => {
+        const { clientHeight, clientWidth } = map.getContainer()
+        const pixels = full ? 90 : Math.max(28, Math.min(76, clientHeight - 48, clientWidth - 105))
+        map.jumpTo({
+          center: coords(center), bearing: north ? 0 : heading,
+          zoom: Math.min(19, Math.log2(pixels / (gap * units * 512))),
+          padding: { top: 0, bottom: full ? 0 : 8, left: 0, right: !full && clientWidth < 255 ? 26 : 0 },
+        })
+      }
+      frame()
+      map.on('resize', frame)
+      return () => { map.off('resize', frame) }
+    }
     if (follow)
       map.jumpTo({
         center: coords(position),
         bearing: north ? 0 : heading,
         padding: { top: full ? 36 : north ? 0 : 22, bottom: 0, left: 0, right: 0 },
       })
-  }, [map, follow, position.lat, position.lon, heading, north, full, hidden, overview])
+  }, [map, follow, position.lat, position.lon, heading, north, full, hidden, overview, joiningStart, hidePosition, route, motion.speed])
   // Only instantiate signals in the local window, even on long trips.
   const bucket = Math.floor(progress / 200)
   useEffect(() => {

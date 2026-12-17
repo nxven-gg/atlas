@@ -143,9 +143,28 @@
 }
 .drive .then-step .signal-pin { scale: 0.83 }
 .drive .map-car { z-index: 1; pointer-events: none }
+.drive .map-car.parked {
+  width: 17px; height: 17px; border-radius: 50%; border: 3px solid white;
+  background: #067aff; box-shadow: 0 0 0 6px #067aff40;
+}
+.drive .map-car.parked svg { display: none }
 .drive[data-theme] .instruction.recovery { display: flex; gap: 12px; text-align: left; height: auto }
 .drive .recovery > div { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .drive .recovery strong { font: 800 18px/1.25 Manrope; display: block }
+.drive .recovery .start-distance {
+  display: flex; align-items: center; gap: 4px 9px; flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.drive .start-distance small {
+  color: var(--lit); background: #00133450; border-radius: 8px;
+  font: 750 11px/1.4 Inter; padding: 3px 7px; white-space: nowrap;
+}
+@media (max-width: 365px), (max-height: 620px) {
+  .drive[data-theme] .instruction.recovery { gap: 8px }
+  .drive .recovery .start-distance { font-size: 16px; column-gap: 6px }
+  .drive .start-distance small { font-size: 10px; padding: 2px 5px }
+  .drive .recovery span { font-size: 13px }
+}
 .drive .recovery span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.35 }
 .drive .start-pin, .drive .retry-route {
   display: flex; align-items: center; justify-content: center; gap: 6px;

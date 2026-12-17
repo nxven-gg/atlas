@@ -88,10 +88,12 @@ function App() {
     (nav.mode === 'preview' ||
       nav.gps === 'outside' ||
       nav.waitingForStart ||
-      (nav.mode === 'live' && nav.progress === 0 && !nav.fix))
+      (nav.mode === 'live' && nav.progress === 0 && !nav.fix && !nav.joiningStart))
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
   const locatingRoad = !!nav?.offRoute || !!nav?.joiningStart
-  const showMap = full || locatingRoad
+  // A known route start can be previewed while the GPS marker is still
+  // outside the road. A missed turn has no confirmed replacement path yet.
+  const showMap = full || !!nav?.offRoute
   const editRoute = () => {
     if (!nav) return
     plan({ From: nav.route.origin, To: nav.route.destination })
@@ -159,6 +161,7 @@ function App() {
     (!home &&
       !overview &&
       !nav.offRoute &&
+      !(nav.joiningStart && !nav.fix) &&
       (nav.error ||
         (nav.gps === 'requesting'
           ? 'Waiting for GPS…'
@@ -197,12 +200,12 @@ function App() {
           {!overview && !showMap && world && (
             <DrivingScene
               route={world}
-              progress={nav.progress}
-              speed={nav.speed}
+              progress={nav.joiningStart ? 0 : nav.progress}
+              speed={nav.joiningStart ? 0 : nav.speed}
               fixTimestamp={nav.fixTimestamp}
               nextManeuverAt={nav.next.at}
               nextEvent={nav.next.event}
-              live={nav.mode === 'live'}
+              live={nav.mode === 'live' && !nav.joiningStart}
               camera={s.camera}
               vehicle={s.vehicle}
               theme={s.theme}
@@ -221,6 +224,7 @@ function App() {
               onSelectRoute={pickRoute}
               overview={overview}
               joiningStart={nav.joiningStart}
+              hidePosition={nav.joiningStart && !nav.fix}
               position={nav.position}
               motion={nav.motion}
               heading={nav.heading}
@@ -250,9 +254,9 @@ function App() {
           ) : (
             <>
               <div className="next">
-                <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} />
+                <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} preview3D={nav.joiningStart && !showMap} />
               </div>
-              {!locatingRoad && <div className="modes glass">
+              {!nav.offRoute && <div className="modes glass">
                 <button
                   aria-label={full ? '3D driving view' : '2D map'}
                   title={full ? '3D driving view' : '2D map'}

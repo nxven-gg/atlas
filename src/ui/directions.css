@@ -133,7 +133,7 @@
   margin-left: 6px;
   color: var(--accent);
 }
-.map-full .map-endpoint {
+.map-shell .map-endpoint {
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -147,6 +147,12 @@
 }
 .map-overview .map-end {
   background: #d61f53;
+}
+.mini .map-start {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  border-width: 2px;
 }
 .route-view .map-overview .map-tools {
   left: auto;

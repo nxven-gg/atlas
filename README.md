@@ -2,7 +2,7 @@
 
 [Plan a drive](https://nxven-gg.github.io/atlas/?directions) between two places in Malaysia. Search, enter coordinates or choose a point on the map. The installable web app provides directions without GPS and live guidance with location access. React and TypeScript handle the controls, Three.js draws the driving scene, and MapLibre GL JS provides the minimap. The default configuration needs no account, subscription or paid API key.
 
-[Route map](docs/route.png) | [Phone preview](docs/mobile.png) · [Traffic lights](docs/traffic-lights.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
+[Route map](docs/route.png) | [3D preview from a parked start](docs/parked-start.png) · [Phone preview](docs/mobile.png) · [Traffic lights](docs/traffic-lights.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
 ![Lane guidance on a calculated Kuala Lumpur route, tested using simulated GPS](docs/desktop.png)
 
@@ -49,7 +49,7 @@ The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road bet
 3. **Start GPS** uses the device position. If you are away from your chosen start, the route stays fixed until you join the road at A. **Start from my location** explicitly replaces A with your current position and recalculates to B.
 4. Active GPS navigation shows 3D guidance, requests a screen wake lock on supported devices and recalculates after departures from the route. Tap the turn card for directions or expand the minimap to fit the route. **End** returns to the home map.
 
-When parked beside a mapped road, the starting point **A** can be a short distance away. Atlas shows the gap and the planned trip estimate. Turn guidance starts automatically when GPS matches the road. After a missed turn, Atlas retries while it has a fresh GPS position and a connection. **Retry** requests another calculation if needed.
+When parked beside a mapped road, the starting point **A** can be a short distance away. The **3D preview** shows the car at A. The minimap shows your GPS position and the start together. You can switch to 2D or change the camera before driving. Turn guidance starts automatically when GPS matches the road. After a missed turn, Atlas shows the map while it recalculates using a fresh GPS position and a connection. **Retry** requests another calculation if needed.
 
 The coloured ribbon follows the route. Cyan tiles show recommended lanes, white arrows indicate other valid choices and grey arrows show other markings. An unmarked approach has no lane recommendation. GPS cannot determine the exact lane occupied. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 

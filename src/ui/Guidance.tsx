@@ -100,11 +100,13 @@ export function Instruction({
   unit,
   details,
   online,
+  preview3D,
 }: {
   nav: Drive
   unit: Settings['distanceUnit']
   details: () => void
   online: boolean
+  preview3D: boolean
 }) {
   const { next, afterNext } = nav
   const progress = useProgress(nav.motion)
@@ -116,14 +118,17 @@ export function Instruction({
   const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
   const showLanes = nav.gps === 'tracking' && nav.progress >= (next.lanePreviewStart ?? next.laneStart ?? next.at - 120) &&
     (!nav.laneCount || nav.laneCount === next.lanes?.length)
-  if (nav.startDistance != null) {
+  if (nav.joiningStart) {
     const startRoad = nav.route.startRoad || nav.route.segments?.[0]?.name
     return (
       <button className="instruction recovery" onClick={details}>
         <b className="start-pin">A</b>
         <div>
-          <strong>Route start · {formatDistance(nav.startDistance, unit)} away</strong>
-          <span>Guidance starts when you join {startRoad || 'the blue route'}.</span>
+          <strong className="start-distance">
+            {nav.startDistance == null ? 'Waiting for GPS' : formatDistance(nav.startDistance, unit) + ' to start'}
+            {preview3D && <small>3D preview</small>}
+          </strong>
+          <span>{nav.error || 'Guidance starts on ' + (startRoad || 'the blue route') + '.'}</span>
         </div>
         <ChevronRight size={18} />
       </button>
