@@ -2,6 +2,7 @@ export type Point = { lat: number; lon: number }
 export type Place = Point & {
   name: string
   detail?: string
+  building?: boolean
   hours?: string
   googlePlaceId?: string
   device?: boolean

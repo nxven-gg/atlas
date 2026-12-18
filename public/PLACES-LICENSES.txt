@@ -2,9 +2,9 @@ ATLAS | Malaysian business search index
 
 Overture Maps Foundation, Places, November 2026 (2026-11-18.0).
 Source and attribution: https://docs.overturemaps.org/attribution/#places
-ATLAS filtered records to Malaysia and selected business categories, extracted names,
-towns, regions and coordinates, rounded coordinates, and generated a compressed
-lookup index. A listing's status, name and location may have changed.
+ATLAS filtered records to Malaysia, extracted names, addresses, postcodes, towns,
+regions and coordinates, rounded coordinates, and generated compressed lookup
+indexes. The business name and map indexes use selected categories. A listing's status, name and location may have changed.
 
 Overture, Meta, Microsoft, DAC, PinMeTo, RenderSEO, Uberall and OpenTravel
 Alliance data: CDLA Permissive 2.0 (https://cdla.dev/permissive-2-0/).

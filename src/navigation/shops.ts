@@ -1,4 +1,5 @@
 import type { Place, Point } from '../types'
+import { addressQuery, matchAddress, type AddressQuery } from './addresses'
 import { distance } from './geo'
 import { inMalaysia } from './malaysia'
 
@@ -93,11 +94,55 @@ export async function searchShops(query:string, bias?:Point, signal?:AbortSignal
   return rankResults(query,hits,bias,14)
 }
 
-// Every provider already matched the query. Sort the merged list by actual
-// distance before truncating, using relevance for ties or absent GPS.
+// Address files are separate from the name and map indexes. One street key
+// and one postcode at most, even for a long pasted business listing.
+export async function searchAddresses(query: AddressQuery, bias?: Point, signal?: AbortSignal) {
+  const keys = new Set<number>()
+  if (query.key) keys.add(shardNumber(query.key))
+  if (query.code) keys.add(shardNumber(query.code))
+  const files = await Promise.allSettled([...keys].map(key => shopFile('address-' + key)))
+  signal?.throwIfAborted()
+  let hits: Place[] = []
+  let lastYield = performance.now()
+  for (const file of files) {
+    if (file.status !== 'fulfilled') continue
+    const rows = file.value.split('\n')
+    for (const [i, row] of rows.entries()) {
+      if (!row) continue
+      if (i % 200 === 0 && performance.now() - lastYield > 9) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        signal?.throwIfAborted()
+        lastYield = performance.now()
+      }
+      const [lat, lon, name, address, code, town, building] = row.split('\t')
+      if (query.code && code && code !== query.code) continue
+      const area = [code, town].filter(value =>
+        value && !address.toLowerCase().includes(value.toLowerCase())).join(' ')
+      const place: Place = {
+        lat: Number(lat)/1e5, lon: Number(lon)/1e5, name,
+        building: building === '1',
+        detail: [address, area].filter(Boolean).join(', '), source: 'Overture',
+      }
+      const match = matchAddress(query, place)
+      if (query.key && !match.hasStreet) continue
+      if (query.number && !match.hasNumber) continue
+      if (query.code && !match.hasCode) continue
+      if (!match.exact && match.matched < Math.max(3, query.words.length * 0.65)) continue
+      if (!inMalaysia(place)) continue
+      hits.push(place)
+      if (hits.length >= 300) hits = rankResults(query.query, hits, bias)
+    }
+  }
+  return rankResults(query.query, hits, bias)
+}
+
+// Distance breaks ties between matching addresses. Keep nearby category
+// and branch searches ordered by distance.
 export function rankResults(query:string,results:Place[],bias?:Point,limit=20) {
   const words=shopWords(query)
   const search=words.join(' ')
+  const address = addressQuery(query)
+  const nearby = categories.some(([pattern]) => pattern.test(search.replace(/ (near me|berdekatan)$/, '')))
   const ranked=results.map((place,index)=>{
     const tokens=shopWords(place.name)
     const name=tokens.join(' ')
@@ -106,11 +151,23 @@ export function rankResults(query:string,results:Place[],bias?:Point,limit=20) {
     const lexical=name===search ? 75 : name.startsWith(search) ? 49 : name.includes(search) ? 41 : 0
     const sourceBonus=place.hours ? 10 : place.source ? 0 : 5
     const score=lexical+matches/Math.max(1,words.length)*40+sourceBonus
-    return {place,score,index,name,meters}
-  }).sort((a,b)=>a.meters-b.meters || b.score-a.score || a.index-b.index)
+    let relevance = 0
+    if (address) {
+      const match = matchAddress(address, place)
+      relevance = match.score
+      // A local exact match should outrank a building on the same street in another city.
+      if (match.exact && bias && !address.code && !address.name && meters < 30000) relevance += 15
+    } else if (!nearby && words.length > 1) {
+      const all = tokens.concat(shopWords(place.detail ?? ''))
+      if (words.every(word => all.some(token => token.startsWith(word)))) relevance = 1
+    }
+    return {place,score,index,name,meters,relevance}
+  }).sort((a,b)=>b.relevance-a.relevance || a.meters-b.meters || b.score-a.score || a.index-b.index)
   const selected:typeof ranked=[]
   for(const hit of ranked) {
-    const duplicate=selected.find(s=>s.name===hit.name && distance(s.place,hit.place)<75)
+    const duplicate = selected.find(s => s.name === hit.name &&
+      (!address || s.place.detail === hit.place.detail || distance(s.place, hit.place) < 5) &&
+      distance(s.place, hit.place) < 75)
     if(duplicate) {
       if(hit.place.hours && !duplicate.place.hours) duplicate.place={...duplicate.place,hours:hit.place.hours}
       continue

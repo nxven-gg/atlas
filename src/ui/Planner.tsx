@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Place, Point, Route } from '../types'
+import { addressQuery, matchAddress } from '../navigation/addresses'
 import { rankResults, shopWords } from '../navigation/shops'
 import { expandMapsLink, parseSharedInput, parseShareParams } from '../navigation/googlePlaces'
 import { distance } from '../navigation/geo'
@@ -104,6 +105,7 @@ export function Planner({
     To: initial.field !== 'From' && initial.query ? initial.query : '',
   })
   const query = drafts[field]
+  const address = addressQuery(query)
   function setQuery(value: string, target = field) {
     setDrafts((current) => ({ ...current, [target]: value }))
   }
@@ -251,7 +253,7 @@ export function Planner({
       const final = withSaved(results)
       setPlaces(final)
       if (!final.length)
-        showError('No matches in Malaysia. Try the shop name with its town or choose a pin.')
+        showError('No matches in Malaysia. Try the street with its postcode or choose a pin.')
     })
   }
   function edit(which: Field, value: string) {
@@ -267,7 +269,7 @@ export function Planner({
       return
     }
     if (google && settings.googleApiKey && !saveAs && !/^[-+0-9.,\s]+$/.test(trimmed)) return
-    if (trimmed.length >= 3 && (!/^[-+0-9.,\s]+$/.test(trimmed) || trimmed.includes(',')))
+    if (trimmed.length >= 3 && (!/^[-+0-9.,\s]+$/.test(trimmed) || trimmed.includes(',') || /^\d{5}$/.test(trimmed)))
       typing.current = setTimeout(() => find(trimmed), 325)
   }
   async function pasteGoogleLink() {
@@ -322,6 +324,8 @@ export function Planner({
             {kind === 'search' && bias && <em className="source-tag">{formatDistance(distance(bias,place),settings.distanceUnit)}</em>}
             {place.hours && <small className="hours">Hours · {place.hours}</small>}
             <small>{place.detail || [place.lat.toFixed(5), place.lon.toFixed(5)].join(', ')}</small>
+            {kind === 'search' && address?.number && !matchAddress(address, place).hasNumber &&
+              <small className="address-check">Check house number</small>}
           </span>
         </button>
         {!saveAs && <SavedButton place={place} saved={settings.saved} update={update} />}
@@ -334,7 +338,7 @@ export function Planner({
         <span>
           <MapPin size={15} /> Malaysia
         </span>
-        {gps ? 'Nearest first · GPS' : origin ? 'Nearest to start' : mapCenter ? 'Nearest to map centre' : 'Search places and shops'}
+        {address ? 'Address matches first' : gps ? 'Nearest first · GPS' : origin ? 'Nearest to start' : mapCenter ? 'Nearest to map centre' : 'Search places and shops'}
       </div>
       <div className="places">
         <form
@@ -362,7 +366,7 @@ export function Planner({
                     saveAs
                       ? 'Search a place or address'
                       : which === 'To'
-                        ? 'Shop, address or landmark'
+                        ? 'House no., street, postcode or shop'
                         : 'Starting point'
                   }
                   value={value?.name ?? drafts[which]}
@@ -500,7 +504,7 @@ export function Planner({
       </div>
       {!query && !destination && !saveAs && (
         <p className="muted share-help">
-          In Google Maps, choose Share → ATLAS if listed. Otherwise copy the address and paste it here.
+          Type a street and postcode, or paste an address. Google Maps also supports Share → ATLAS on compatible phones.
         </p>
       )}
       {onPick && !saveAs && (
@@ -540,7 +544,7 @@ export function Planner({
       )}
       <p className="muted footnote">
         {settings.googleApiKey ? 'Choose Google Maps to see photos and opening hours where available.'
-          : 'Type a name to search nearby. Tap Search for more results and listed hours.'}
+          : 'Tap Search for more addresses and opening hours.'}
       </p>
     </>
   )

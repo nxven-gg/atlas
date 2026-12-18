@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { addressQuery, expandAddress, matchAddress } from './addresses'
 import { parsePlaces, searchPlaces } from './providers'
 import { inMalaysia } from './malaysia'
 import { rankResults, searchShops, shopFolder } from './shops'
@@ -13,6 +14,39 @@ function serveDirectory(file:string) {
   return new Response(new Uint8Array(readFileSync('public/'+file.slice(2))))
 }
 describe('Malaysian business search',()=>{
+  it('matches Malaysian address components before distance and keeps numbered streets distinct', () => {
+    const near = {...kl, name: '21 Jalan SS 15/40', detail: '47500 Subang Jaya'}
+    const street = {...kl, name: 'Jalan SS 15/4', detail: '47500 Subang Jaya'}
+    const branch = {...kl, lon: 101.58, name: 'Bakery', detail: '21, Jln SS15/4, 47500 Subang Jaya'}
+    const wrong = {...kl, name: '21 Jalan SS 15/4', detail: '46000 Petaling Jaya'}
+    const query = 'No. 21, Jalan SS 15/4, 47500 Subang Jaya'
+    expect(rankResults(query, [street, near, wrong, branch], kl)[0]).toEqual(branch)
+    expect(rankResults('21 Jln SS15/4', [near, branch], kl)[0]).toEqual(branch)
+  })
+
+  it('does not prefer a distant listing just because the postcode immediately follows the street', () => {
+    const near = { ...kl, name: 'Local', detail: '1 Jalan Bukit Bintang, Kuala Lumpur 55100' }
+    const far = { ...kl, lon: 101.6, name: 'Other', detail: '1 Jalan Bukit Bintang, 55100 Kuala Lumpur' }
+    expect(rankResults('1 Jln Bukit Bintang 55100', [far, near], kl)[0]).toEqual(near)
+  })
+
+  it('keeps the local address ahead of the same street in another city and distinguishes missing numbers', () => {
+    const local = { ...kl, name: 'Restaurant', detail: '1, Jalan P. Ramlee, Kuala Lumpur' }
+    const distant = { lat: 1.55, lon: 110.35, name: 'Shopping Centre', detail: '1 Jalan P Ramlee, Kuching', building: true }
+    expect(rankResults('1 Jln P Ramlee', [distant, local], kl)[0]).toEqual(local)
+    expect(matchAddress(addressQuery('1 Jln P Ramlee')!, { ...kl, name: 'Jalan P Ramlee' }).hasNumber).toBe(false)
+    expect(expandAddress('No. 12A, Lrg Bkt Jaya, Tmn Indah, PJ')).toBe('12A, Lorong Bukit Jaya, Taman Indah, Petaling Jaya')
+  })
+
+  it('finds a real address from a pasted place with no online geocoder or Google key', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (file: string) => serveDirectory(file)))
+    const results = await searchPlaces('Pavilion Kuala Lumpur\n168, Jln Bukit Bintang\n55100 Kuala Lumpur\nMalaysia\nhttps://maps.app.goo.gl/example', kl)
+    expect(results[0]).toMatchObject({ name: 'Pavilion Kuala Lumpur', source: 'Overture' })
+    expect(results[0].detail).toContain('168 Jalan Bukit Bintang')
+    expect(results[0].detail).toContain('55100')
+    expect(results.every(inMalaysia)).toBe(true)
+  })
+
   it('checks both country metadata and the actual boundary',()=>{
     const feature=(code:string,p=kl)=>({properties:{name:'Sample',countrycode:code},geometry:{coordinates:[p.lon,p.lat]}})
     const hits=parsePlaces({features:[feature('SG'),feature('MY',singapore),feature('my'),feature('MY')]})

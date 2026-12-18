@@ -131,17 +131,18 @@ function cleanSharedLines(text: string): string {
   const lines: string[] = []
   for (const rawLine of withoutUrls.split(/[\r\n]+/)) {
     const line = rawLine.trim()
+      .replace(/^(?:address|alamat)\s*:\s*/i, '')
       .replace(/^(?:shared route|dropped pin|pinned location|check out)\s*/i, '')
       .replace(/\s+(?:on|[-–—|])\s+google maps[.!:]?$/i, '')
-      .replace(/\s*·\s*★.*$/, '').trim()
+      .replace(/\s*·\s*★.*$/, '').trim().replace(/,+$/, '')
     const key = line.toLowerCase()
     if (line.length < 2 || /^(?:google maps|maps|shared location|location|share via google maps)$/i.test(line) || seen.has(key)) continue
     seen.add(key)
     lines.push(line)
   }
   if (!lines.length) return ''
-  // Take first 2 distinct lines (usually Place Name + Street/City) so search stays focused and accurate
-  return lines.slice(0, 2).join(', ').slice(0, 140)
+  // Google often puts the postcode and town on separate lines below the street.
+  return lines.slice(0, 6).join(', ').slice(0, 240)
 }
 
 export function parseSharedInput(raw: string): SharedParseResult {
@@ -240,17 +241,19 @@ export async function searchNominatim(
         const lon = Number(item.lon)
         if (!validPoint({ lat, lon }) || !inMalaysia({ lat, lon })) continue
         const addr = item.address ?? {}
+        const street = [addr.house_number, addr.road].filter(Boolean).join(' ')
         const name =
           item.name?.trim() ||
           addr.amenity ||
           addr.shop ||
           addr.building ||
-          addr.road ||
+          street ||
           item.display_name?.split(',')[0]?.trim()
         if (!name) continue
         const parts = new Set([
-          addr.road,
+          street,
           addr.suburb || addr.neighbourhood || addr.quarter,
+          addr.postcode,
           addr.city || addr.town || addr.village || addr.municipality,
           addr.state,
         ])
@@ -274,9 +277,9 @@ export function googleMapsSearchUrl(search: string | Place) {
   } else if (search.source === 'Pin' || search.source === 'Google' || search.device) {
     url.searchParams.set('query', search.lat + ',' + search.lon)
   } else {
-    // Overture puts its category before the town and state.
-    const address = search.source === 'Overture'
-      ? search.detail?.split(' · ').slice(1).join(', ') : search.detail
+    // Only the business name index prefixes the town with a category.
+    const address = search.source === 'Overture' && search.detail?.includes(' · ')
+      ? search.detail.split(' · ').slice(1).join(', ') : search.detail
     url.searchParams.set('query', [search.name, address, 'Malaysia'].filter(Boolean).join(', '))
   }
   return url.href

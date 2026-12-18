@@ -4,7 +4,8 @@ import { bearing, distance, sampleRoute, validPoint } from './geo'
 import { parseSharedInput, searchNominatim, shortLinkHelp } from './googlePlaces'
 import { providerClient, UnsupportedRouteFormat } from './http'
 import { inMalaysia, malaysiaBounds } from './malaysia'
-import { nearbyShops, rankResults, searchShops } from './shops'
+import { addressQuery, expandAddress } from './addresses'
+import { nearbyShops, rankResults, searchAddresses, searchShops } from './shops'
 import { parseTrip, parseTrips } from './valhalla'
 import { encodeRoute, parseBinaryTrips } from './valhallaPbf'
 
@@ -37,7 +38,7 @@ export function parsePlaces(data: unknown): Place[] {
     const address = [info.housenumber, info.street].filter(Boolean).join(' ')
     const name = info.name || address || info.city || info.locality
     if (!validPoint({ lat, lon }) || !name || typeof name !== 'string') continue
-    const parts = new Set([address, info.locality, info.city || info.district, info.state])
+    const parts = new Set([address, info.locality, info.district, info.postcode, info.city, info.state])
     parts.delete(name)
     const detail = [...parts].filter(Boolean).join(', ')
     if (
@@ -73,12 +74,14 @@ export async function searchPlaces(
   if (/^[+\d.,\s-]+$/.test(text) && text.includes(',')) throw new Error('Enter both latitude and longitude.')
   if (bias && !inMalaysia(bias)) bias = undefined
 
+  const address = addressQuery(text)
+  const lookup = address ? expandAddress(text) : text
   const url = new URL(providers.photon)
-  url.searchParams.set('q', text)
+  url.searchParams.set('q', lookup)
   url.searchParams.set('countrycode', 'MY')
   url.searchParams.set('bbox', malaysiaBounds.join(','))
   url.searchParams.set('limit', '20')
-  if (bias) {
+  if (bias && !address?.code) {
     url.searchParams.set('lat', bias.lat.toFixed(2))
     url.searchParams.set('lon', bias.lon.toFixed(2))
   }
@@ -95,9 +98,10 @@ export async function searchPlaces(
   // The public Nominatim endpoint only accepts deliberate searches.
   const [map] = await Promise.allSettled([
     requestPlaces(url.href, url.href, { signal }, parsePlaces).then(report),
+    address ? searchAddresses(address, bias, signal).then(report) : Promise.resolve(),
     searchShops(text, bias, signal).then(report),
     nearbyShops(text, bias, signal).then(report),
-    submitted ? searchNominatim(text, bias, signal).then(report) : Promise.resolve(),
+    submitted ? searchNominatim(lookup, address?.code ? undefined : bias, signal).then(report) : Promise.resolve(),
   ])
   signal?.throwIfAborted()
   if (map.status === 'rejected' && !collected.length) throw map.reason

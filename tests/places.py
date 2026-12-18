@@ -101,6 +101,17 @@ def test_planner(page, url):
     expect(page.get_by_text("Google Maps rejected the key.",exact=False)).to_be_visible()
     page.get_by_role('button',name='Use this place').click()
     expect(page.get_by_label("To",exact=True)).to_have_value('Sample Test')
+    # A real street address can be found without a geocoder match or a Google request.
+    page.goto(url + '?directions')
+    destination = page.get_by_label('To', exact=True)
+    destination.fill('168 Jln Bukit Bintang 55100')
+    expect(page.locator('.results .row').first).to_contain_text('Pavilion Kuala Lumpur')
+    expect(page.locator('.results .row').first).to_contain_text('168 Jalan Bukit Bintang')
+    expect(page.locator('.results .row').first).to_contain_text('55100')
+    destination.fill('2 Jalan USJ4/1N 47600')
+    expect(page.locator('.results .row').first).to_contain_text('2 Jalan USJ 4/1N')
+    page.locator('.results .row').first.click()
+    expect(page.locator('.chosen-stop')).to_contain_text('47600')
     # Home clipboard shortcut, Android share fields and a missing short-link resolver.
     page.goto(url)
     page.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable:true,

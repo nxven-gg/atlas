@@ -30,9 +30,13 @@ npm run preview
 
 Open the preview URL in a browser. Serve the files over HTTP on localhost or HTTPS on a host. Opening `index.html` directly from disk bypasses browser features that ATLAS needs.
 
-## Find a shop in Malaysia
+## Find a destination in Malaysia
 
-Type a name or a category such as **petrol**, **farmasi** or **coffee**. Atlas combines Photon with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 Malaysian listings. Suggestions are sorted by straight-line distance from GPS, then by the selected start or map centre when GPS is unavailable. Choose **Nearest to me** to get a fresh location. Tap the search icon or press Enter to include extra OpenStreetMap listings and their recorded opening hours when available.
+Type the house number, street and five-digit postcode, or paste the whole address. ATLAS recognizes common abbreviations such as **Jln**, **Lrg** and **Tmn**. Address matches take priority over distance. **Check house number** means the listing did not confirm that number. Check the entrance before driving.
+
+The free address index includes 527,752 Malaysian Overture place records with street or postcode information. These overlap with the business index and do not cover every home. ATLAS loads compressed files by street prefix or postcode as needed.
+
+Type a name or a category such as **petrol**, **farmasi** or **coffee**. Atlas combines Photon with a November 2026 [Overture Places](https://docs.overturemaps.org/guides/places/) index of 368,002 Malaysian listings. For nearby searches, suggestions are sorted by straight-line distance from GPS, then by the selected start or map centre when GPS is unavailable. Choose **Nearest to me** to get a fresh location. Tap the search icon or press Enter to include extra OpenStreetMap listings and their recorded opening hours when available.
 
 **Search Google Maps** opens your search in Google Maps without an API key. After selecting a business, use **Photos & hours on Google Maps** to look up the branch by name and area. Check the address before setting off.
 
@@ -132,4 +136,4 @@ Keep the app in the foreground during GPS testing. Location accuracy, background
 | `public`, `src/sw.js`, `vite.config.ts` | Icons, manifest and versioned offline cache |
 | `tests`, `.github/workflows` | Browser checks and Pages release workflow |
 
-See [business data credits and licences](public/PLACES-LICENSES.txt) and [index maintenance](docs/BUSINESSES.md). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.
+See [business data credits and licences](public/PLACES-LICENSES.txt) and the [address index builder](tools/build-addresses.py). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). The build includes `THIRD-PARTY.md` and license files for the locally served Inter and Manrope fonts.
