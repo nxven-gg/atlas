@@ -191,7 +191,7 @@ export function createSky(scene: T.Scene, theme: Look) {
   sky.renderOrder = -5
   scene.add(sky)
   scene.background = base
-  scene.fog = new T.Fog(theme.night ? mid : base, theme.daylight ? 95 : theme.night ? 68 : 115, theme.fog)
+  scene.fog = new T.Fog(theme.night ? mid : base, 145, Math.max(610, theme.fog))
   const hemi = new T.HemisphereLight(
     theme.night ? '#cce0ff' : '#eef7ff',
     theme.night ? '#5a6282' : '#aab6c2',

@@ -27,6 +27,31 @@ function paving(theme: Look) {
   return texture
 }
 
+// Draw the outlines beneath the entire side-road network. At a junction
+// either road's fill covers both inner edges. Uniform materials avoid
+// flickering between unrelated asphalt UVs on overlapping tile fragments.
+function drawBranches(root: T.Group, chains: CrossSection[][], theme: Look) {
+  const fill = theme.neon ? '#524075' : theme.night ? '#455b77' : '#8497ab'
+  const edge = new T.Color(fill).lerp(new T.Color(theme.edge), 0.32)
+  const surface = new Surface()
+  for (const chain of chains) {
+    for (const [inset, y, color] of [[0, -0.035, edge], [0.18, 0, fill]] as const) {
+      for (let i = 1; i < chain.length; i++) {
+        const a = chain[i-1], b = chain[i]
+        const w = a.half - inset
+        surface.quad(offset(a, -w, y), offset(a, w, y), offset(b, w, y), offset(b, -w, y), color)
+      }
+      for (const [p, direction] of [[chain[0], -1], [chain.at(-1)!, 1]] as const) {
+        const center = offset(p, 0, y)
+        const w = p.half - inset
+        const rim = (i: number) => offset(p, Math.cos(i*Math.PI/16)*w, y, direction*Math.sin(i*Math.PI/16)*w)
+        for (let j = 0; j < 16; j++) surface.quad(center, rim(j), rim(j+1), center, color)
+      }
+    }
+  }
+  surface.addTo(root)
+}
+
 function ribbonMap(theme: Look) {
   return canvasMap(128, 512, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 128, 0)
@@ -57,7 +82,6 @@ function ribbonMap(theme: Look) {
 }
 
 function turnBeacon(root: T.Group, path: RoadPath, step: Maneuver, theme: Look) {
-  if (step.event === 'arrived' || step.event === 'straight' || step.event === 'change-lane') return
   const at = path.at(step.at)
   const accent = theme.neon ? '#00f9ff' : '#ffb400'
   const bg = theme.night ? '#0a1930e8' : '#083a96ee'
@@ -145,6 +169,7 @@ function turnBeacon(root: T.Group, path: RoadPath, step: Maneuver, theme: Look) 
   sign.position.set(...offset(at, 0, 1.65))
   sign.renderOrder = 6
   root.add(sign)
+  return sign
 }
 
 // A neutral three-lamp symbol marks a mapped signal. Never imply a live phase.
@@ -253,8 +278,8 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     enclosure = new T.Group()
   root.add(enclosure)
   const pad = theme.voxel ? 0.03 : 0
-  const span = theme.daylight ? 440 : 555
-  const start = Math.max(-14, anchor - Math.min(395, span))
+  const span = 670
+  const start = Math.max(-14, anchor - 395)
   const end = Math.min(route.meters + 3, anchor + span)
   const turnZones = route.maneuvers.filter(
     (step) =>
@@ -267,7 +292,6 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   const roadTone = new T.Color(theme.asphalt).multiplyScalar(
     theme.night ? 0.89 : theme.daylight ? 1.18 : 1.57,
   )
-  const branchTone = theme.night || theme.neon ? new T.Color('#536781') : roadTone
   const segments: CrossSection[] = []
   for (let d = start; d < end; d += 1) {
     const section = path.at(d)
@@ -314,177 +338,164 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   })
   const { chains, occupied } = branchesFor(route, path, start, end)
   const sections = [segments, ...chains]
-  for (const [index, chain] of sections.entries()) {
-    const main = index === 0
-    // Semicircular caps remove square ends where side streets meet and at cul-de-sacs.
-    if (!main) for (const [p, direction] of [[chain[0], -1], [chain.at(-1)!, 1]] as const) {
-      const center = offset(p, 0, 0)
-      const rim = (i: number) => offset(p, Math.cos(i*Math.PI/16)*p.half, 0,
-        direction*Math.sin(i*Math.PI/16)*p.half)
-      for (let j = 0; j < 16; j++) deck.quad(center, rim(j), rim(j+1), center, branchTone)
-    }
-    let previousPost = -Infinity
-    for (let i = 1; i < chain.length; i++) {
-      const a = chain[i - 1],
-        b = chain[i]
-      const length = b.at - a.at
-      if (length < 0.005) continue
-      const [leftA, rightA] = main ? easedCurbs[i-1] : [a.half, a.half]
-      const [leftB, rightB] = main ? easedCurbs[i] : [b.half, b.half]
-      const strip = (
-        target: Surface,
-        left: number,
-        right: number,
-        y: number,
-        color: T.ColorRepresentation,
-        endLeft = left,
-        endRight = right,
-      ) => {
-        target.quad(
-          offset(a, left, y),
-          offset(a, right, y),
-          offset(b, endRight, y),
-          offset(b, endLeft, y),
-          color,
-        )
-      }
-      deck.quad(
-        offset(a, -leftA, 0),
-        offset(a, rightA, 0),
-        offset(b, rightB, 0),
-        offset(b, -leftB, 0),
-        a.tunnel ? '#333846' : main ? roadTone : branchTone,
-        1,
-        length / 5,
-        a.at / 5,
+  drawBranches(root, chains, theme)
+  let previousPost = -Infinity
+  for (let i = 1; i < segments.length; i++) {
+    const a = segments[i - 1],
+      b = segments[i]
+    const length = b.at - a.at
+    if (length < 0.005) continue
+    const [leftA, rightA] = easedCurbs[i-1]
+    const [leftB, rightB] = easedCurbs[i]
+    const strip = (
+      target: Surface,
+      left: number,
+      right: number,
+      y: number,
+      color: T.ColorRepresentation,
+      endLeft = left,
+      endRight = right,
+    ) => {
+      target.quad(
+        offset(a, left, y),
+        offset(a, right, y),
+        offset(b, endRight, y),
+        offset(b, endLeft, y),
+        color,
       )
-      const nextPost = b.at - previousPost >= (a.bridge ? 13 : 8)
-      if (nextPost) previousPost = b.at
-      for (const side of [-1, 1]) {
-        const outer = side < 0 ? -leftA : rightA
-        const endOuter = side < 0 ? -leftB : rightB
-        const margin = (from: number, to: number, height: number, color: string) =>
-          strip(
-            lines,
-            outer + side * from,
-            outer + side * to,
-            height,
-            color,
-            endOuter + side * from,
-            endOuter + side * to,
-          )
-        // Keep the unselected exit open all the way through the shoulder.
-        if (!main) {
-          margin(-0.21, 0, 0.009, theme.edge)
-          continue
-        }
-        if (occupied(...offset(a, outer, 0))) continue
-        margin(-0.8, -0.63, 0.014, theme.markings)
-        margin(-0.23, 0, 0.012, theme.edge)
-        if (!a.tunnel && !a.bridge) {
-          margin(0, 0.32, -0.06, theme.rail)
-          margin(0.32, 0.5, -0.061, theme.ground)
-          margin(0.5, 0.55, -0.061, theme.ink)
-          if (Math.floor(a.at) % 9 === 0) margin(-0.47, -0.34, 0.018, theme.shoulder)
-        }
-        if (a.tunnel) {
-          const x = outer
-          const wall = (surface: Surface, low: number, high: number, tint: string) => {
-            const endX = endOuter
-            surface.quad(
-              offset(a, x, low),
-              offset(b, endX, low),
-              offset(b, endX, high),
-              offset(a, x, high),
-              tint,
-            )
-          }
-          wall(tunnel, 1.7, 8.6, theme.neon ? '#352150' : '#303948')
-          wall(retainingWalls, 0.65, 1.7, theme.daylight ? '#506580' : '#334260')
-          wall(retainingWalls, -0.12, 0.65, '#17202e')
-          for (let band = 1; band < 6; band++) {
-            const h = band * 1.3
-            const at = x - side * 0.035
-            tunnel.quad(
-              offset(a, at, h),
-              offset(b, at, h),
-              offset(b, at, h + 0.04),
-              offset(a, at, h + 0.04),
-              '#1f293a',
-            )
-          }
-          lights.quad(
-            offset(a, outer - side * 0.035, 1.25),
-            offset(b, endOuter - side * 0.035, 1.25),
-            offset(b, endOuter - side * 0.035, 1.41),
-            offset(a, outer - side * 0.035, 1.41),
-            theme.shoulder,
-          )
-          if (nextPost) {
-            ceilingLights.add(theme.signal, ...offset(a, side * 3.2, 8.2), 0.4, 0.18, 3.6, -a.angle)
-            const at = x - side * 0.06
-            retainingWalls.quad(
-              offset(a, at, 0.08),
-              offset(a, at, 1.68),
-              offset(a, at, 1.68, 0.28),
-              offset(a, at, 0.08, 0.28),
-              theme.edge,
-            )
-          }
-          continue
-        }
-        if (a.bridge) {
-          const h = theme.voxel ? 0.73 : 0.62
-          const wall = (from: number, to: number, dx: number, color: string) => {
-            rails.quad(
-              offset(a, outer + dx, from),
-              offset(b, endOuter + dx, from),
-              offset(b, endOuter + dx, to),
-              offset(a, outer + dx, to),
-              color,
-            )
-          }
-          wall(-0.68, 0.24, 0, theme.rail)
-          wall(0.24, 0.27, 0, theme.edge)
-          wall(h - 0.18, h, 0, theme.rail)
-          wall(h, h + 0.042, 0, theme.edge)
-          wall(0.095, 0.15, -side * 0.01, theme.neon ? theme.glow : '#4d5564')
-          if (nextPost) {
-            posts.add(theme.rail, ...offset(a, outer, 0.43), 0.18, 0.51, 0.17, -a.angle)
-            lit.add(
-              theme.shoulder,
-              ...offset(a, outer - side * 0.095, h - 0.075),
-              0.052,
-              0.105,
-              0.29,
-              -a.angle,
-            )
-          }
-        }
-      }
-      if (main && a.tunnel) {
-        strip(tunnel, -a.half - 0.39, a.half + 0.39, 8.46, '#212430')
-        strip(tunnel, -a.half - 1, a.half + 1, 8.63, '#41454e')
-      }
-      if (main && a.bridge && nextPost && a.y > 1)
-        posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
-      if (!main || b.at <= 0 || a.at >= route.meters) continue
-      const nearTurn = turnZones.some((step) => a.at >= step.at - 38 && a.at <= step.at + 8)
-      for (const [surface, w, t] of [
-        [ribbon, 1.62, 0.034],
-        [glow, nearTurn ? 2.15 : 1.72, 0.021],
-      ] as const) {
-        surface.quad(
-          offset(a, -w, t),
-          offset(a, w, t),
-          offset(b, w, t),
-          offset(b, -w, t),
-          surface === ribbon ? '#ffffff' : theme.ribbon,
-          1,
-          length / 11,
-          a.at / 11,
+    }
+    deck.quad(
+      offset(a, -leftA, 0),
+      offset(a, rightA, 0),
+      offset(b, rightB, 0),
+      offset(b, -leftB, 0),
+      a.tunnel ? '#333846' : roadTone,
+      1,
+      length / 5,
+      a.at / 5,
+    )
+    const nextPost = b.at - previousPost >= (a.bridge ? 13 : 8)
+    if (nextPost) previousPost = b.at
+    for (const side of [-1, 1]) {
+      const outer = side < 0 ? -leftA : rightA
+      const endOuter = side < 0 ? -leftB : rightB
+      const margin = (from: number, to: number, height: number, color: string) =>
+        strip(
+          lines,
+          outer + side * from,
+          outer + side * to,
+          height,
+          color,
+          endOuter + side * from,
+          endOuter + side * to,
         )
+      // Keep the unselected exit open all the way through the shoulder.
+      if (occupied(...offset(a, outer, 0))) continue
+      margin(-0.8, -0.63, 0.014, theme.markings)
+      margin(-0.23, 0, 0.012, theme.edge)
+      if (!a.tunnel && !a.bridge) {
+        margin(0, 0.32, -0.06, theme.rail)
+        margin(0.32, 0.5, -0.061, theme.ground)
+        margin(0.5, 0.55, -0.061, theme.ink)
+        if (Math.floor(a.at) % 9 === 0) margin(-0.47, -0.34, 0.018, theme.shoulder)
       }
+      if (a.tunnel) {
+        const x = outer
+        const wall = (surface: Surface, low: number, high: number, tint: string) => {
+          const endX = endOuter
+          surface.quad(
+            offset(a, x, low),
+            offset(b, endX, low),
+            offset(b, endX, high),
+            offset(a, x, high),
+            tint,
+          )
+        }
+        wall(tunnel, 1.7, 8.6, theme.neon ? '#352150' : '#303948')
+        wall(retainingWalls, 0.65, 1.7, theme.daylight ? '#506580' : '#334260')
+        wall(retainingWalls, -0.12, 0.65, '#17202e')
+        for (let band = 1; band < 6; band++) {
+          const h = band * 1.3
+          const at = x - side * 0.035
+          tunnel.quad(
+            offset(a, at, h),
+            offset(b, at, h),
+            offset(b, at, h + 0.04),
+            offset(a, at, h + 0.04),
+            '#1f293a',
+          )
+        }
+        lights.quad(
+          offset(a, outer - side * 0.035, 1.25),
+          offset(b, endOuter - side * 0.035, 1.25),
+          offset(b, endOuter - side * 0.035, 1.41),
+          offset(a, outer - side * 0.035, 1.41),
+          theme.shoulder,
+        )
+        if (nextPost) {
+          ceilingLights.add(theme.signal, ...offset(a, side * 3.2, 8.2), 0.4, 0.18, 3.6, -a.angle)
+          const at = x - side * 0.06
+          retainingWalls.quad(
+            offset(a, at, 0.08),
+            offset(a, at, 1.68),
+            offset(a, at, 1.68, 0.28),
+            offset(a, at, 0.08, 0.28),
+            theme.edge,
+          )
+        }
+        continue
+      }
+      if (a.bridge) {
+        const h = theme.voxel ? 0.73 : 0.62
+        const wall = (from: number, to: number, dx: number, color: string) => {
+          rails.quad(
+            offset(a, outer + dx, from),
+            offset(b, endOuter + dx, from),
+            offset(b, endOuter + dx, to),
+            offset(a, outer + dx, to),
+            color,
+          )
+        }
+        wall(-0.68, 0.24, 0, theme.rail)
+        wall(0.24, 0.27, 0, theme.edge)
+        wall(h - 0.18, h, 0, theme.rail)
+        wall(h, h + 0.042, 0, theme.edge)
+        wall(0.095, 0.15, -side * 0.01, theme.neon ? theme.glow : '#4d5564')
+        if (nextPost) {
+          posts.add(theme.rail, ...offset(a, outer, 0.43), 0.18, 0.51, 0.17, -a.angle)
+          lit.add(
+            theme.shoulder,
+            ...offset(a, outer - side * 0.095, h - 0.075),
+            0.052,
+            0.105,
+            0.29,
+            -a.angle,
+          )
+        }
+      }
+    }
+    if (a.tunnel) {
+      strip(tunnel, -a.half - 0.39, a.half + 0.39, 8.46, '#212430')
+      strip(tunnel, -a.half - 1, a.half + 1, 8.63, '#41454e')
+    }
+    if (a.bridge && nextPost && a.y > 1)
+      posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
+    if (b.at <= 0 || a.at >= route.meters) continue
+    const nearTurn = turnZones.some((step) => a.at >= step.at - 38 && a.at <= step.at + 8)
+    for (const [surface, w, t] of [
+      [ribbon, 1.62, 0.034],
+      [glow, nearTurn ? 2.15 : 1.72, 0.021],
+    ] as const) {
+      surface.quad(
+        offset(a, -w, t),
+        offset(a, w, t),
+        offset(b, w, t),
+        offset(b, -w, t),
+        surface === ribbon ? '#ffffff' : theme.ribbon,
+        1,
+        length / 11,
+        a.at / 11,
+      )
     }
   }
   function addLights() {
@@ -530,7 +541,9 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   }
   if (!theme.daylight) addLights()
   trafficLights(root, route, path, start, end)
-  for (const step of turnZones) if (step.at >= start && step.at <= end) turnBeacon(root, path, step, theme)
+  const beacons = turnZones
+    .filter(step => step.at >= start && step.at <= end && (step.side || step.roundabout || step.event === 'uturn'))
+    .map(step => ({ at: step.at, sign: turnBeacon(root, path, step, theme) }))
   if (end >= route.meters) destinationMarker(root, path, route.meters)
   deck.addTo(root, { map: paving(theme) })
   lines.addTo(root)
@@ -559,7 +572,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         fog: false,
         blending: T.AdditiveBlending,
         depthWrite: false,
-        opacity: 0.61,
+        opacity: 0.4,
         transparent: true,
       })
     )
@@ -573,5 +586,5 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   })
   posts.addTo(root, new T.BoxGeometry())
   lit.addTo(root, new T.BoxGeometry(), false)
-  return { sections, enclosure }
+  return { sections, enclosure, beacons }
 }

@@ -64,6 +64,10 @@ The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road bet
 
 When parked beside a mapped road, the starting point **A** can be a short distance away. The **3D preview** shows the car at A. The minimap shows your GPS position and the start together. You can switch to 2D or change the camera before driving. Turn guidance starts automatically when GPS matches the road. After a missed turn, Atlas shows the map while it recalculates using a fresh GPS position and a connection. **Retry** requests another calculation if needed.
 
+At motorway speeds the follow camera pulls back and the minimap shows more road ahead. Near a turn the camera lowers to keep the junction visually close. The distance is measured along the route to the mapped maneuver, which can be beyond a stop line.
+
+When the route provides a side, the turn card previews the next motorway exit from up to 1.5 km away and other mapped forks from up to 800 m. The blue branch shows which side to take. The diagram is schematic. Follow posted road signs and markings.
+
 The blue line and white chevrons follow the selected road through forks and exits. Other mapped roads remain visible in grey. The display does not indicate lane count or your lane position. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
 ## Save a route for offline use
@@ -112,6 +116,7 @@ Run `npm run build`, then `python tests/serve.py` to serve the build locally und
 python -m pip install playwright
 python -m playwright install chromium webkit
 python tests/drive.py http://127.0.0.1:4174/ATLAS/
+python tests/junctions.py http://127.0.0.1:4174/ATLAS/
 python tests/voice.py http://127.0.0.1:4174/ATLAS/
 python tests/places.py http://127.0.0.1:4174/ATLAS/
 ```

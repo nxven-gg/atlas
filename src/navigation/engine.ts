@@ -443,10 +443,11 @@ export class Navigator {
     }
     if (this.cues.has(key)) return
     const speed = Math.min(40, this.state?.fix?.speed ?? 0)
+    const advance = step.event === 'exit-highway' ? Math.max(800, speed * 35) : Math.max(300, speed * 20)
     if (meters <= Math.max(85, speed * 6.5)) {
       this.cues.add(key)
       this.options.onCue(step.event, step.instruction)
-    } else if (meters <= Math.max(300, speed * 20) && !this.cues.has(key + '-ahead')) {
+    } else if (meters <= advance && !this.cues.has(key + '-ahead')) {
       this.cues.add(key + '-ahead')
       this.options.onCue('junction', 'Ahead. ' + step.instruction)
     }

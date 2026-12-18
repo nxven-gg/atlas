@@ -463,6 +463,8 @@ export default function MapView(props: Props) {
     if (follow)
       map.jumpTo({
         center: coords(position),
+        // Show more of the approach and load the tiles ahead of the car.
+        ...(!full && { zoom: zoom - Math.min(1.25, Math.max(0, ((motion.speed ?? 0) - 10) / 15)) }),
         bearing: north ? 0 : heading,
         padding: { top: full ? 36 : north ? 0 : 22, bottom: 0, left: 0, right: 0 },
       })

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   RefreshCw,
 } from 'lucide-react'
+import { splitPreview } from '../navigation/preview'
 import { useProgress } from '../navigation/useProgress'
 import type { Maneuver } from '../types'
 import { formatRM } from '../navigation'
@@ -60,6 +61,21 @@ export function Turn({ step }: { step: Maneuver }) {
   )
 }
 
+function SplitDiagram({ side }: { side: 'left' | 'right' }) {
+  return (
+    <svg className="split-diagram" viewBox="0 0 80 64" aria-hidden="true" fill="none">
+      <g transform={side === 'left' ? 'translate(80 0) scale(-1 1)' : undefined}
+        strokeLinecap="round" strokeLinejoin="round">
+        <path d="M40 68V48Q40 34 30 25L9 4" stroke="#617895" strokeWidth="18" />
+        <path d="M40 68V48Q40 34 30 25L9 4" stroke="#b2c4d9" strokeWidth="2" strokeDasharray="5 6" />
+        <path d="M40 68V48Q40 34 50 25L71 4" stroke="#66deff" strokeWidth="22" />
+        <path d="M40 68V48Q40 34 50 25L71 4" stroke="#0868f6" strokeWidth="18" />
+        <path d="M40 54V48Q40 34 50 25L61 14M46 14H61V29" stroke="white" strokeWidth="5" />
+      </g>
+    </svg>
+  )
+}
+
 function action(step: Maneuver) {
   if (step.roundabout === 'enter' && step.roundaboutExit) return 'Roundabout · Exit ' + step.roundaboutExit
   if (step.roundabout === 'exit') return 'Leave roundabout'
@@ -91,8 +107,12 @@ export function Instruction({
   const [number, suffix] = formatDistance(remaining, unit).split(' ')
   const arrived = nav.mode === 'arrived'
   const imminent = !arrived && next.event !== 'straight' && next.event !== 'arrived' && remaining <= 135
-  const label = action(next)
+  const split = !arrived && !nav.waitingForStart ? splitPreview(next, remaining) : undefined
+  const label = split?.label || action(next)
   const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
+  const description = split && next.exit
+    ? ['Exit ' + next.exit, road].filter(Boolean).join(' · ')
+    : label && road ? road : next.instruction
   if (nav.joiningStart) {
     const startRoad = nav.route.startRoad || nav.route.segments?.[0]?.name
     return (
@@ -128,7 +148,7 @@ export function Instruction({
       <button className={'instruction glass' + (imminent ? ' imminent' : '')}
         onClick={details} aria-label={'Route details. ' + formatDistance(remaining, unit) + '. ' + next.instruction +
           (nav.nextSignal != null ? ' Traffic lights ahead.' : '')}>
-        <div className="turn-tile"><Turn step={next} /></div>
+        {split ? <SplitDiagram side={split.side} /> : <div className="turn-tile"><Turn step={next} /></div>}
         <div className="cue-copy">
           <div className="cue-head">
             <div className="numbers">
@@ -136,8 +156,8 @@ export function Instruction({
             </div>
             {!arrived && label && <b>{label}</b>}
           </div>
-          <div className="instruction-text" hidden={!road && next.instruction.replace(/\.$/, '') === label}>
-            {arrived ? nav.route.destination.name : label && road ? road : next.instruction}
+          <div className="instruction-text" hidden={!road && description.replace(/\.$/, '') === label}>
+            {arrived ? nav.route.destination.name : description}
           </div>
         </div>
         <ChevronRight className="hint" size={17} />

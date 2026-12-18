@@ -184,6 +184,8 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
       laneStart,
       lanePreviewStart: laneStart == null || item.lanePreviewIndex == null ? laneStart :
         Math.max(lastAt, at - 100, distances[item.lanePreviewIndex] ?? laneStart),
+      // Slight turns (9/16) share the keep voice cue but do not imply a split.
+      fork: item.type === 23 || item.type === 24,
       exit: item.sign?.exit_number_elements?.[0]?.text,
       toll: item.toll || undefined,
     })

@@ -37,6 +37,7 @@ export type Maneuver = {
   laneStart?: number
   lanePreviewStart?: number
   exit?: string
+  fork?: boolean
   side?: 'left' | 'right'
   toll?: boolean
 }

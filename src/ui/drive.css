@@ -65,6 +65,15 @@
   background: linear-gradient(116deg, var(--cue), var(--deep));
   box-shadow: 0 6px 18px #071d482b, inset 0 1px #ffffff14;
 }
+.drive .split-diagram {
+  width: 76px;
+  display: block;
+  overflow: hidden;
+  background: #081e40;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px #ffffff40;
+}
+.drive .imminent .split-diagram { box-shadow: 0 0 0 2px var(--turn) }
 .drive .turn-tile {
   width: 54px;
   height: 54px;
@@ -234,6 +243,7 @@
   .drive .atlas-time { padding: 7px; font-size: 12px }
   .drive .brand { letter-spacing: 0.04em; font-size: 14px }
   .drive .hud .badge i { display: none }
+  .drive .split-diagram { width: 56px; border-radius: 10px }
   .drive .turn-tile { width: 44px; height: 46px }
   .drive .cue-copy .instruction-text { font-size: 13px }
   .drive .cue-head b { font-size: 12px }
@@ -251,6 +261,7 @@
   .drive { --strip: clamp(65px, 20dvh, 108px) }
   .drive .next { width: min(38vw,300px); top: calc(var(--top) + 45px) }
   .drive .instruction.glass { gap: 0 6px; padding: 7px 9px; border-radius: 15px }
+  .drive .split-diagram { width: 48px; border-radius: 9px }
   .drive .turn-tile { width: 36px; height: 40px; border-radius: 11px }
   .drive .turn-tile .turn { width: 28px; height: 28px }
   .drive .cue-copy .instruction-text, .drive .cue-head b { font-size: 12px }

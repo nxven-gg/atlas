@@ -344,6 +344,27 @@ describe('navigation sessions', () => {
     return { events, engine, clearWatch, report, atPosition, deny }
   }
 
+  it('announces the motorway exit once in advance and again on approach', () => {
+    const { engine, events, atPosition } = session()
+    const points = [start, { ...start, lat: start.lat + 0.015 }]
+    const distances = cumulativeDistances(points)
+    const route: Route = {
+      ...liveRoute, points, distances, meters: distances[1], destination: points[1],
+      maneuvers: [
+        { at: 1000, event: 'exit-highway', instruction: 'Exit left.', side: 'left' },
+        { at: distances[1], event: 'arrived', instruction: 'Arrived.' },
+      ],
+    }
+    engine.preview(route)
+    engine.start()
+    for (const d of [0, 50, 100, 500, 850]) {
+      const p = sampleRoute(route, d)
+      atPosition(p.lat, p.lon, 4, 0, 1, 28)
+    }
+    expect(events).toEqual(['junction', 'exit-highway'])
+    engine.stop()
+  })
+
   it('tracks geodesic progress with a smooth route preview', () => {
     const point = sampleRoute(liveRoute, 360)
     expect(matchPosition(liveRoute, point).progress).toBeCloseTo(360, 3)

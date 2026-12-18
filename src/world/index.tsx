@@ -3,6 +3,7 @@ import * as T from 'three'
 import type { Route, Camera, Theme, Vehicle, VoiceEvent } from '../types'
 import { disposeTree } from './geometry'
 import { RoadPath, offset } from './path'
+import { followFraming } from './framing'
 import { makeRoads } from './roads'
 import { makeVehicle, type VehicleRig } from './vehicle'
 import { makeGround, positionGround } from './scenery'
@@ -44,6 +45,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
   let sky = createSky(scene, look),
     car: VehicleRig = makeVehicle(props.vehicle, look)
   let path!: RoadPath, anchor: number, enclosure: T.Group
+  let beacons: ReturnType<typeof makeRoads>['beacons']
   let progress = props.progress,
     yaw = 0,
     wheelAngle = 0,
@@ -68,6 +70,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     path = new RoadPath(props.route, anchor)
     const result = makeRoads(road, props.route, path, anchor, look)
     enclosure = result.enclosure
+    beacons = result.beacons
     positionGround(ground, path, result.sections)
   }
 
@@ -114,10 +117,9 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       props.nextEvent !== 'straight' &&
       props.nextEvent !== 'arrived' &&
       props.nextEvent !== 'change-lane'
-    const maneuverApproach =
-      !overhead && isRealTurn && distToManeuver > 0 && distToManeuver < 145
-        ? 1 - T.MathUtils.clamp((distToManeuver - 16) / 129, 0, 1)
-        : 0
+    const portrait = width < height
+    const framing = followFraming(props.camera, portrait, measuredSpeed, isRealTurn ? distToManeuver : Infinity)
+    const maneuverApproach = framing.approach
 
     if (car.userData.chassis) {
       const targetRoll = T.MathUtils.clamp(-nearTurn * Math.min(1, measuredSpeed / 16) * 0.14, -0.07, 0.07)
@@ -126,23 +128,14 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     }
     if (car.userData.brakeMat) {
       const braking =
-        (props.live && previousSpeed - measuredSpeed > 1.2) || (maneuverApproach > 0.55 && measuredSpeed > 6)
+        (props.live && previousSpeed - measuredSpeed > 1.2) || (distToManeuver < 80 && maneuverApproach > 0.55 && measuredSpeed > 6)
       car.userData.brakeMat.color.set(braking ? '#ff2a4b' : '#d91636')
     }
 
     const freeCam = !overhead && Math.abs(props.camera.rotation) < 1
     const focus = freeCam ? Math.max(Math.min(1, Math.abs(turn) * 0.85), maneuverApproach * 0.9) : 0
-    // In portrait, leave the horizon below the guidance panel. Lift the camera
-    // for a junction only once it is close enough to stay in the clear area.
-    const portrait = width < height
-    const turnLift = 13 * Math.max(0, 1 - distToManeuver / 42)
-    const pitchOffset = freeCam ? (portrait ? -7 : -5) : 0
-    const targetPitch = angle(overhead ? 88 :
-      T.MathUtils.clamp(props.camera.pitch + pitchOffset + turnLift * focus, 12, 64))
-    const targetDist =
-      (overhead ? 3.25 : 1) * props.camera.distance + (freeCam ? maneuverApproach * 5.2 : 0)
-    pitch = T.MathUtils.lerp(pitch, targetPitch, blend)
-    distance = T.MathUtils.lerp(distance, targetDist, blend)
+    pitch = T.MathUtils.lerp(pitch, angle(framing.pitch), blend)
+    distance = T.MathUtils.lerp(distance, framing.distance, blend)
     rotation = blendAngle(rotation, angle(props.camera.rotation), blend)
     yaw = blendAngle(yaw, p.angle + T.MathUtils.clamp(turn * 0.24 * focus, -0.42, 0.42), blend)
 
@@ -161,6 +154,22 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     const lift = Math.atan((fraction - 0.5) * 2 * Math.tan(angle(camera.fov) / 2))
     const viewPitch = Math.atan2(camera.position.y - car.position.y - 0.65, horizontal) - lift
     camera.rotation.set(-viewPitch, -bearing, 0, 'YXZ')
+    // Keep the next sign legible at distance without enlarging later turns
+    // or showing an arrow at a junction already passed.
+    for (const { at, sign } of beacons) {
+      const ahead = at - progress
+      const next = at === props.nextManeuverAt
+      sign.visible = ahead >= 0 && (next || ahead < 100)
+      if (!sign.visible) continue
+      const highlight = next && freeCam
+      const size = highlight ? Math.max(3.4, camera.position.distanceTo(sign.position) * 0.065) : 3.4
+      sign.scale.set(size, size, 1)
+      // Float the distant guidance icon above the streetlights, then
+      // settle it back onto the junction during the approach.
+      sign.center.y = highlight ? 0.1 - 0.54 * T.MathUtils.smoothstep(ahead, 80, 210) : 0.1
+      sign.material.depthTest = !highlight
+      sign.material.opacity = 1 - T.MathUtils.smoothstep(ahead, next ? 430 : 65, next ? 540 : 100)
+    }
     sky.position.copy(camera.position)
     renderer.render(scene, camera)
 
@@ -204,8 +213,9 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       const zoom = props.camera !== next.camera
       const movement = props.progress !== next.progress || props.fixTimestamp !== next.fixTimestamp
       const speedChanged = props.speed !== next.speed
+      const maneuverChanged = props.nextManeuverAt !== next.nextManeuverAt || props.nextEvent !== next.nextEvent
       props = next
-      if (!context && !rebuild && !paint && !zoom && !movement && !speedChanged) return
+      if (!context && !rebuild && !paint && !zoom && !movement && !speedChanged && !maneuverChanged) return
       if (rebuild) {
         scene.remove(road, car)
         disposeTree(scene)
@@ -228,7 +238,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       if (jump) progress = props.progress
       if (jump || rebuild || context) remake()
       if (jump) yaw = path.at(progress).angle
-      if (zoom || movement || context || speedChanged) settle = performance.now() + 1200
+      if (zoom || movement || context || speedChanged || maneuverChanged) settle = performance.now() + 1200
       schedule()
     },
     dispose() {

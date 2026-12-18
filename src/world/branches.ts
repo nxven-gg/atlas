@@ -39,14 +39,20 @@ function branchSections(path: RoadPath, route: Route, road: Road) {
   return points.map((point, i): CrossSection => {
     const before = points[Math.max(0, i - 1)],
       after = points[Math.min(i + 1, points.length - 1)]
-    d += Math.hypot(point.x - before.x, point.z - before.z)
+    const incoming = Math.hypot(point.x - before.x, point.z - before.z)
+    const outgoing = Math.hypot(after.x - point.x, after.z - point.z)
+    d += incoming
+    // Bisect unit directions so a long straight does not twist the first
+    // cross-section of a tightly sampled curve.
+    const dx = (point.x-before.x)/(incoming || 1) + (after.x-point.x)/(outgoing || 1)
+    const dz = (point.z-before.z)/(incoming || 1) + (after.z-point.z)/(outgoing || 1)
     return {
       ...point,
       ...size,
       y: height - 0.035 + (endpoints[0]-height)*Math.max(0, 1-d/ramp)
         + (endpoints[1]-height)*Math.max(0, 1-(total-d)/ramp),
       at: d,
-      angle: Math.atan2(after.x - before.x, before.z - after.z),
+      angle: Math.atan2(dx, -dz),
       bridge: !!road.bridge,
       tunnel: !!road.tunnel,
       slope: 0,
@@ -96,7 +102,7 @@ export function branchesFor(route: Route, path: RoadPath, start: number, end: nu
       const angle = heading * Math.PI / 180
       const point = (d: number) => ({
         ...p, angle, at: d, x: p.x + d*Math.sin(angle), z: p.z - d*Math.cos(angle),
-        y: p.y - 0.04, half: 3.5, bridge: false, tunnel: false, slope: 0,
+        y: p.y - 0.035, half: 3.5, bridge: false, tunnel: false, slope: 0,
       })
       const q = point(13)
       if (!occupied(q.x, q.y, q.z, 1.5)) approaches.push([point(0), point(40)])

@@ -15,7 +15,7 @@ const roadClasses = new Set([
 // Check spans as well as vertices. A long straight road can cross the entire scene.
 function nearby(points: Point[], at: Point) {
   const dx = 111195 * Math.cos(at.lat * Math.PI / 180)
-  const radius = 450
+  const radius = 600
   let x = (points[0].lon - at.lon) * dx, y = (points[0].lat - at.lat) * 111195
   for (let i = 1; i < points.length; i++) {
     const u = (points[i].lon - at.lon) * dx, v = (points[i].lat - at.lat) * 111195
