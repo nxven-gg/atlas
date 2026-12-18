@@ -7,57 +7,79 @@ export const nightStyleURL = import.meta.env.VITE_MAP_STYLE || 'https://tiles.op
 
 const asPoint = ([lon, lat]: number[]): Point => ({ lat, lon })
 
+const roadClasses = new Set([
+  'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'residential',
+  'service', 'unclassified', 'living_street', 'road', 'link', 'ramp', 'track',
+])
+
+// Check spans as well as vertices. A long straight road can cross the entire scene.
+function nearby(points: Point[], at: Point) {
+  const dx = 111195 * Math.cos(at.lat * Math.PI / 180)
+  const radius = 450
+  let x = (points[0].lon - at.lon) * dx, y = (points[0].lat - at.lat) * 111195
+  for (let i = 1; i < points.length; i++) {
+    const u = (points[i].lon - at.lon) * dx, v = (points[i].lat - at.lat) * 111195
+    const a = u-x, b = v-y
+    const t = Math.max(0, Math.min(1, -(x*a + y*b) / (a*a + b*b || 1)))
+    if ((x+t*a)**2 + (y+t*b)**2 <= radius**2) return true
+    x = u
+    y = v
+  }
+  return false
+}
+
+function onRoute(route: Route, points: Point[]) {
+  const first = matchPosition(route, points[0])
+  if (first.offset > 2) return
+  const last = matchPosition(route, points.at(-1)!)
+  if (last.offset > 2) return
+  // A slip road can leave and rejoin the same road. Check the interior too.
+  let length = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i-1], b = points[i]
+    if (i > 1 && matchPosition(route, a).offset > 2) return
+    const span = distance(a, b)
+    if (span > 8 && matchPosition(route, { lat: (a.lat+b.lat)/2, lon: (a.lon+b.lon)/2 }).offset > 2) return
+    length += span
+  }
+  const start = Math.min(first.progress, last.progress), end = Math.max(first.progress, last.progress)
+  if (end > start && Math.abs(end-start-length) < 3) return { start, end }
+}
+
 export function enrich(route: Route, map: MapLibre, at: Point): Route {
-  if (!map.getSource('openmaptiles')) return route
-  const roads: Road[] = [],
-    segments: RoadSegment[] = []
-  const features = (sourceLayer: string) => map.querySourceFeatures('openmaptiles', { sourceLayer })
+  const layers = map.getStyle().layers
+  const sources = new Set<string>()
+  for (const layer of layers) {
+    if ('source-layer' in layer && layer['source-layer'] === 'transportation') sources.add(layer.source)
+  }
+  if (!sources.size && map.getSource('openmaptiles')) sources.add('openmaptiles')
+  const roads: Road[] = [], segments: RoadSegment[] = []
   const seen = new Set<string>()
-  const candidates: { points: Point[]; range: number; road: Omit<Road, 'points'> }[] = []
-  for (const { geometry: g, properties: p } of features('transportation')) {
-    if (
-      !['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'residential', 'service'].includes(
-        p.class,
-      )
-    )
-      continue
-    const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []
-    for (const line of lines) {
-      if (line.length < 2) continue
-      const points: Point[] = line.map(asPoint)
-      let range = Infinity
-      for (const p of points) range = Math.min(range, distance(at, p))
-      if (range > 395) continue
-      const key = line[0].join() + '/' + line.at(-1)!.join()
-      if (seen.has(key)) continue
-      seen.add(key)
-      const road = {
-        bridge: p.brunnel === 'bridge',
-        tunnel: p.brunnel === 'tunnel',
-        layer: Number(p.layer) || undefined,
-        lanes: Number(p.lanes) || undefined,
-        width: Number(p.width) || undefined,
+  for (const source of sources) {
+    if (!map.getSource(source)) continue
+    for (const { geometry: g, properties: p } of map.querySourceFeatures(source, { sourceLayer: 'transportation' })) {
+      if (!roadClasses.has(String(p.class ?? p.highway).replace(/_link$/, ''))) continue
+      const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []
+      for (const line of lines) {
+        if (line.length < 2) continue
+        const points = line.map(asPoint)
+        if (!nearby(points, at)) continue
+        const road = {
+          bridge: p.brunnel === 'bridge',
+          tunnel: p.brunnel === 'tunnel',
+          layer: Number(p.layer) || undefined,
+          width: Number(p.width) || undefined,
+        }
+        // Duplicate tiles share geometry. Different forks can share endpoints.
+        const key = [p.brunnel, p.layer, ...line].join('|')
+        if (seen.has(key)) continue
+        seen.add(key)
+        const span = onRoute(route, points)
+        if (!span) roads.push({ points, ...road })
+        else if (road.bridge || road.tunnel || road.layer || road.width) segments.push({ ...road, ...span })
       }
-      candidates.push({ points, range, road })
     }
   }
-  for (const { points, road } of candidates.sort((a, b) => a.range - b.range).slice(0, 100)) {
-    const first = matchPosition(route, points[0]),
-      last = matchPosition(route, points.at(-1)!)
-    const start = Math.min(first.progress, last.progress),
-      end = Math.max(first.progress, last.progress)
-    const onPath =
-      first.offset < 5 &&
-      last.offset < 5 &&
-      end - start > 8 &&
-      matchPosition(route, points[Math.floor(points.length / 2)]).offset < 5
-    if (!onPath) roads.push({ points, ...road })
-    else if (road.bridge || road.tunnel || road.layer || road.lanes || road.width)
-      segments.push({ ...road, start, end })
-  }
-  return {
-    ...route,
-    roads,
-    segments: [...(route.segments || []), ...segments],
-  }
+  if (!seen.size) return route
+  return { ...route, roads, segments: [...(route.segments || []), ...segments] }
 }

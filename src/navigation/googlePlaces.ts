@@ -1,4 +1,5 @@
 import type { Place, Point } from '../types'
+import { mapsDestination, mapsShortLink } from './mapsLinks'
 import { validPoint } from './geo'
 import { providerClient } from './http'
 import { inMalaysia, malaysiaBounds } from './malaysia'
@@ -7,6 +8,7 @@ const requestNominatim = providerClient<Place[]>('Nominatim', 24, 600_000, 1100)
 export type SharedParseResult =
   | { kind: 'place'; place: Place }
   | { kind: 'query'; query: string; bias?: Point }
+  | { kind: 'short'; url: string }
   | { kind: 'none' }
 
 const COORD_PAIR = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/
@@ -31,14 +33,6 @@ function makePin(lat: number, lon: number, label?: string, source: Place['source
     detail: label ? (source === 'Google' ? 'Google Maps' : 'Shared location') : 'Coordinates',
     source,
   }
-}
-
-function extractPlaceFromPath(pathname: string): string | undefined {
-  const match = /\/maps\/place\/([^/@]+)/i.exec(pathname)
-  if (!match?.[1]) return undefined
-  const label = cleanLabel(match[1])
-  if (!label || COORD_PAIR.test(label)) return undefined
-  return label
 }
 
 function parseGeoUri(text: string): SharedParseResult {
@@ -66,71 +60,69 @@ function parseGeoUri(text: string): SharedParseResult {
 }
 
 function parseMapsUrl(rawUrl: string, fallbackLabel?: string): SharedParseResult {
-  const shortLinkMsg =
-    'This short link has no visible pin. Search by name here or choose the entrance on the map.'
-  const genericMsg = 'Paste the pin’s latitude and longitude, place name, or choose it on the map.'
-  let url: URL
+  const invalid = 'Copy the address or coordinates from Google Maps, then paste them here.'
+  if (!URL.canParse(rawUrl)) throw new Error(invalid)
+  const url = new URL(rawUrl)
+  const short = mapsShortLink(url)
+  if (short) return fallbackLabel ? { kind: 'query', query: fallbackLabel } : { kind: 'short', url: short }
+  const nested = url.searchParams.get('link')
+  if (url.hostname === 'maps.app.goo.gl' && nested && URL.canParse(nested) && mapsDestination(new URL(nested)))
+    return parseMapsUrl(nested, fallbackLabel)
+  if (!mapsDestination(url)) {
+    if (fallbackLabel) return { kind: 'query', query: fallbackLabel }
+    throw new Error(invalid)
+  }
+
+  const path = url.pathname.split('/').map(cleanLabel)
+  const kind = path[2]
+  const pathText = kind === 'place' || kind === 'search' ? path[3] :
+    kind === 'dir' ? path.slice(3).filter(part => part && !/^(@|data=)/.test(part)).at(-1) : ''
+  const named = pathText && !pathText.startsWith('@') && !COORD_PAIR.test(pathText) ? pathText : undefined
+  const pin = (coords: RegExpExecArray, label = named || fallbackLabel): SharedParseResult => ({
+    kind: 'place', place: makePin(Number(coords[1]), Number(coords[2]), label, 'Google'),
+  })
+  const destination = url.searchParams.get('destination') || url.searchParams.get('daddr')
+  if (destination) {
+    const coords = COORD_PAIR.exec(destination.trim())
+    return coords ? pin(coords) : { kind: 'query', query: destination.trim() }
+  }
+
+  // Direction links can include the origin and waypoints before the destination.
+  const data = cleanLabel(url.pathname + url.search)
+  const coords = [...data.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)].at(-1)
+  if (coords) return pin(coords)
+  for (const value of [pathText, url.searchParams.get('query'), url.searchParams.get('q')]) {
+    if (!value || value.startsWith('@') || /^https?:|^place_id:|^data=/i.test(value)) continue
+    const pair = COORD_PAIR.exec(value.trim())
+    if (pair) return pin(pair)
+    // @lat,lon and ll are camera centres, which may be far from the actual pin.
+    const center = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(data)
+    const bias = center ? { lat: Number(center[1]), lon: Number(center[2]) } : undefined
+    return { kind: 'query', query: value.trim(), bias }
+  }
+  if (fallbackLabel) return { kind: 'query', query: fallbackLabel }
+  throw new Error(invalid)
+}
+
+export const shortLinkHelp =
+  'This short link hides the pin. In Google Maps, tap the address to copy it, then paste it here.'
+
+export async function expandMapsLink(url: string, signal: AbortSignal,
+  endpoint = import.meta.env.VITE_MAPS_RESOLVER || (import.meta.env.DEV ? '/api/maps-link' : '')) {
+  if (!endpoint) throw new Error(shortLinkHelp)
+  let location: string
   try {
-    url = new URL(rawUrl)
+    const response = await fetch(endpoint, {
+      method: 'POST', body: url, credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]),
+    })
+    location = await response.text()
+    if (!response.ok || !mapsDestination(new URL(location))) throw new Error()
   } catch {
-    throw new Error(genericMsg)
+    signal.throwIfAborted()
+    throw new Error(shortLinkHelp)
   }
-
-  const host = url.hostname.toLowerCase()
-  const isShort = host === 'maps.app.goo.gl' || (host === 'goo.gl' && url.pathname.startsWith('/maps'))
-  const pathName = extractPlaceFromPath(url.pathname)
-  const label = pathName || fallbackLabel
-
-  // 1. Exact pin coordinates inside Google Maps data parameter (!3dLAT!4dLON)
-  const dataPin = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(url.pathname + url.search)
-  if (dataPin) {
-    return {
-      kind: 'place',
-      place: makePin(Number(dataPin[1]), Number(dataPin[2]), label, 'Google'),
-    }
-  }
-
-  // 2. Explicit coordinate query params (?q=lat,lon, ?query=lat,lon, ?destination=lat,lon, ?ll=lat,lon)
-  for (const field of ['destination', 'query', 'q', 'll', 'daddr']) {
-    const val = (url.searchParams.get(field) ?? '').trim()
-    if (!val) continue
-    const pair = COORD_PAIR.exec(val)
-    if (pair) {
-      return {
-        kind: 'place',
-        place: makePin(Number(pair[1]), Number(pair[2]), fallbackLabel, 'Google'),
-      }
-    }
-  }
-
-  // 3. Google Maps place URL with /maps/place/NAME/@lat,lon (has an explicit named place, NOT a bare viewport)
-  const atCoords = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(url.pathname)
-  if (pathName && atCoords) {
-    return {
-      kind: 'place',
-      place: makePin(Number(atCoords[1]), Number(atCoords[2]), pathName, 'Google'),
-    }
-  }
-  if (pathName) {
-    return { kind: 'query', query: pathName }
-  }
-
-  // 4. Text query parameters (?query=Suria+KLCC, ?q=Mid+Valley, ?destination=KLCC)
-  for (const field of ['destination', 'query', 'q', 'daddr']) {
-    const val = (url.searchParams.get(field) ?? '').trim()
-    if (val && !/^https?:\/\//i.test(val)) {
-      const bias = atCoords ? { lat: Number(atCoords[1]), lon: Number(atCoords[2]) } : undefined
-      return { kind: 'query', query: cleanLabel(val), bias }
-    }
-  }
-
-  // 5. Fallback label provided alongside a short link (e.g. Android Share text from Google Maps)
-  if (fallbackLabel) {
-    return { kind: 'query', query: fallbackLabel }
-  }
-
-  if (isShort) throw new Error(shortLinkMsg)
-  throw new Error(genericMsg)
+  return parseMapsUrl(location)
 }
 
 function cleanSharedLines(text: string): string {
@@ -138,9 +130,12 @@ function cleanSharedLines(text: string): string {
   const seen = new Set<string>()
   const lines: string[] = []
   for (const rawLine of withoutUrls.split(/[\r\n]+/)) {
-    const line = rawLine.replace(/^shared route|^dropped pin|^pinned location/i, '').trim()
+    const line = rawLine.trim()
+      .replace(/^(?:shared route|dropped pin|pinned location|check out)\s*/i, '')
+      .replace(/\s+(?:on|[-–—|])\s+google maps[.!:]?$/i, '')
+      .replace(/\s*·\s*★.*$/, '').trim()
     const key = line.toLowerCase()
-    if (line.length < 2 || /^google maps$/i.test(line) || seen.has(key)) continue
+    if (line.length < 2 || /^(?:google maps|maps|shared location|location|share via google maps)$/i.test(line) || seen.has(key)) continue
     seen.add(key)
     lines.push(line)
   }
@@ -153,31 +148,24 @@ export function parseSharedInput(raw: string): SharedParseResult {
   const text = raw.trim()
   if (!text) return { kind: 'none' }
 
-  if (/^geo:/i.test(text)) return parseGeoUri(text)
-
-  const directCoord = COORD_PAIR.exec(text)
-  if (directCoord) {
-    return {
-      kind: 'place',
-      place: makePin(Number(directCoord[1]), Number(directCoord[2]), undefined, 'Pin'),
-    }
+  const lines = text.split(/[\r\n]+/).map(line => line.trim())
+  const geo = lines.find(line => /^geo:/i.test(line))
+  if (geo) return parseGeoUri(geo)
+  const coordinates = lines.find(line => COORD_PAIR.test(line))
+  if (coordinates) {
+    const pair = COORD_PAIR.exec(coordinates)!
+    const label = cleanSharedLines(lines.filter(line => line !== coordinates).join('\n'))
+    return { kind: 'place', place: makePin(Number(pair[1]), Number(pair[2]), label || undefined) }
   }
-
-  // Handle pasted or shared text containing a URL (e.g. "Suria KLCC\nKuala Lumpur\nhttps://maps.app.goo.gl/...")
   const urls = text.match(INLINE_URL)
   if (urls?.length) {
-    const fallbackLabel = cleanSharedLines(text)
-    if (/^https?:\/\//i.test(text) && !fallbackLabel) {
-      return parseMapsUrl(urls[0])
-    }
-    try {
-      return parseMapsUrl(urls[0], fallbackLabel || undefined)
-    } catch (error) {
-      if (fallbackLabel) return { kind: 'query', query: fallbackLabel }
-      throw error
-    }
+    const full = urls.find(value => URL.canParse(value) && mapsDestination(new URL(value)))
+    return parseMapsUrl(full ?? urls[0], cleanSharedLines(text) || undefined)
   }
-
+  if (lines.length > 1) {
+    const query = cleanSharedLines(text)
+    if (query) return { kind: 'query', query }
+  }
   return { kind: 'none' }
 }
 

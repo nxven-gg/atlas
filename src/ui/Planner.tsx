@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import type { Place, Point, Route } from '../types'
 import { rankResults, shopWords } from '../navigation/shops'
+import { expandMapsLink, parseSharedInput, parseShareParams } from '../navigation/googlePlaces'
 import { distance } from '../navigation/geo'
 import { GoogleSearch } from './GoogleSearch'
 import {
@@ -29,7 +30,29 @@ import { formatDistance, type Settings } from '../storage'
 import { SavedButton } from './Saved'
 
 type Field = 'From' | 'To'
-export type Plan = { From?: Place; To?: Place; field?: Field; pinName?: string; query?: string }
+export type Plan = { From?: Place; To?: Place; field?: Field; pinName?: string; query?: string; message?: string; bias?: Point }
+
+export function sharedPlan(params: URLSearchParams): Plan | undefined {
+  try {
+    const shared = parseShareParams(params.toString())
+    if (shared.kind === 'place') return { To: shared.place }
+    if (shared.kind === 'short') return { field: 'To', query: shared.url }
+    if (shared.kind === 'query') return { field: 'To', query: shared.query, bias: shared.bias }
+  } catch (error) {
+    return { field: 'To', message: (error as Error).message }
+  }
+}
+
+export async function readMapsClipboard() {
+  try {
+    const text = (await navigator.clipboard.readText()).trim()
+    if (text) return text
+  } catch {
+    throw new Error('Paste in the search box to share an address or Google Maps link.')
+  }
+  throw new Error('Copy a place, address or link from Google Maps first.')
+}
+
 type PlannerProps = {
   settings: Settings
   update: (change: Partial<Settings>) => void
@@ -85,7 +108,7 @@ export function Planner({
     setDrafts((current) => ({ ...current, [target]: value }))
   }
   const [places, setPlaces] = useState<Place[]>([])
-  const [error, showError] = useState('')
+  const [error, showError] = useState(initial.message ?? '')
   const [busy, setBusy] = useState('')
   const request = useRef<AbortController | null>(null)
   const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -119,17 +142,17 @@ export function Planner({
     [],
   )
   useEffect(() => {
-    if (initial.query && initial.query.trim().length >= 2) find(initial.query)
+    if (initial.query && initial.query.trim().length >= 2) find(initial.query, false, initial.bias ?? bias)
   }, [initial.query])
   function focus(which: Field) {
     if (field !== which) {
       cancel()
       setField(which)
-      if (drafts[which].trim().length >= 2) find(drafts[which])
+      if (drafts[which].trim().length >= 2) find(drafts[which], false, bias, which)
     }
     inputs.current[which]?.select()
   }
-  function choose(place: Place) {
+  function choose(place: Place, target = field) {
     setGoogle(false)
     cancel()
     if (saveAs) {
@@ -137,15 +160,15 @@ export function Planner({
       close()
       return
     }
-    setQuery('')
-    if (field === 'From') {
+    setQuery('', target)
+    if (target === 'From') {
       setOrigin(place)
       if (!destination) inputs.current.To?.focus()
     } else {
       setDest(place)
       if (!origin) {
         setField('From')
-        if (drafts.From) find(drafts.From)
+        if (drafts.From) find(drafts.From, false, bias, 'From')
       }
     }
   }
@@ -181,9 +204,32 @@ export function Planner({
       showError((error as Error).message)
     }
   }
-  function find(text: string, submitted = false, point = bias) {
+  function find(text: string, submitted = false, point = bias, target = field) {
     if (text.trim().length < 2) return
     void run('Finding places…', async (signal) => {
+      if (/https?:\/\/|^geo:|[\r\n]/i.test(text)) {
+        let shared = parseSharedInput(text)
+        if (shared.kind === 'short') {
+          setBusy('Opening Google Maps link…')
+          try {
+            shared = await expandMapsLink(shared.url, signal)
+          } catch (error) {
+            if (!signal.aborted) setQuery('', target)
+            throw error
+          }
+          if (signal.aborted) return
+        }
+        if (shared.kind === 'place') {
+          choose(shared.place, target)
+          return
+        }
+        if (shared.kind === 'query') {
+          text = shared.query
+          point = shared.bias ?? point
+          setQuery(text, target)
+          setBusy('Finding places…')
+        }
+      }
       const key = shopWords(text).join(' ')
       const saved =
         key && !text.includes('://')
@@ -204,12 +250,6 @@ export function Planner({
       if (signal.aborted) return
       const final = withSaved(results)
       setPlaces(final)
-      // A shared pin can be used directly. Typed coordinates stay selectable for confirmation.
-      if (final.length === 1 && /https?:\/\/|^geo:/i.test(text.trim()) &&
-          (final[0].source === 'Google' || final[0].source === 'Pin')) {
-        choose(final[0])
-        return
-      }
       if (!final.length)
         showError('No matches in Malaysia. Try the shop name with its town or choose a pin.')
     })
@@ -221,8 +261,9 @@ export function Planner({
     else setOrigin(undefined)
     setQuery(value, which)
     const trimmed = value.trim()
-    if (/https?:\/\/|^geo:/i.test(trimmed)) {
-      typing.current = setTimeout(() => find(trimmed), 80)
+    if (/https?:\/\/|^geo:|[\r\n]/i.test(trimmed)) {
+      setGoogle(false)
+      typing.current = setTimeout(() => find(trimmed, false, bias, which), 80)
       return
     }
     if (google && settings.googleApiKey && !saveAs && !/^[-+0-9.,\s]+$/.test(trimmed)) return
@@ -231,16 +272,13 @@ export function Planner({
   }
   async function pasteGoogleLink() {
     try {
-      const clip = (await navigator.clipboard.readText()).trim()
-      if (!clip) {
-        showError('Clipboard is empty. Copy a place or link from Google Maps first.')
-        return
-      }
+      const clip = await readMapsClipboard()
+      setGoogle(false)
       edit(field, clip)
       clearTimeout(typing.current)
       find(clip)
-    } catch {
-      showError('Clipboard permission blocked. Paste the Google Maps link directly into the search box.')
+    } catch (error) {
+      showError((error as Error).message)
       inputs.current[field]?.focus()
     }
   }
@@ -329,6 +367,14 @@ export function Planner({
                   }
                   value={value?.name ?? drafts[which]}
                   onFocus={() => focus(which)}
+                  onPaste={(event) => {
+                    // Single-line inputs normally strip the breaks between a name, address and URL.
+                    const clip = event.clipboardData.getData('text/plain')
+                    if (/[\r\n]/.test(clip)) {
+                      event.preventDefault()
+                      edit(which, clip)
+                    }
+                  }}
                   onChange={(e) => edit(which, e.target.value)}
                 />
                 {value ? (
@@ -430,7 +476,9 @@ export function Planner({
         <div className="chosen-stop">
           <MapPin size={18} />
           <span>
-            {destination.detail || destination.name}
+            {destination.source === 'Google' && !destination.googlePlaceId
+              ? 'Google Maps · ' + destination.lat.toFixed(5) + ', ' + destination.lon.toFixed(5)
+              : destination.detail || destination.name}
             {destination.hours && <small className="selected-hours"><Clock3 size={15} /> {destination.hours}</small>}
           </span>
           {!destination.googlePlaceId && <SavedButton place={destination} saved={settings.saved} update={update} />}
@@ -443,13 +491,18 @@ export function Planner({
         apiKey={settings.googleApiKey!} unit={settings.distanceUnit} bias={bias} choose={choose} />}
       {!useGoogle && <div className="results">{results(rankResults(query,places,bias), 'search')}</div>}
       <div className="planner-quick-actions">
-        {typeof navigator !== 'undefined' && 'clipboard' in navigator && !query && (
+        {!query && !(origin && destination) && (
           <button type="button" className="chip-action" onClick={() => void pasteGoogleLink()} disabled={!!busy}>
             <ClipboardPaste size={15} />
-            Paste Google Maps link
+            Paste from Google Maps
           </button>
         )}
       </div>
+      {!query && !destination && !saveAs && (
+        <p className="muted share-help">
+          In Google Maps, choose Share → ATLAS if listed. Otherwise copy the address and paste it here.
+        </p>
+      )}
       {onPick && !saveAs && (
         <button
           className={query ? 'row link pin-search' : 'row link'}

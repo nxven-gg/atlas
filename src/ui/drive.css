@@ -109,17 +109,6 @@
   padding: 0;
   -webkit-line-clamp: 2;
 }
-.drive .instruction .lanes {
-  grid-area: auto / 1 / auto / -1;
-  padding: 6px 10px 7px;
-  margin: 9px -12px -10px;
-  background: #040f2b59;
-  justify-content: center;
-  gap: 5px;
-}
-.drive .lane { height: 31px; max-width: 50px }
-.drive .lane-caption { font-size: 12px; font-weight: 650; padding-right: 7px; color: #ebf6ff }
-.drive .lane svg { height: 23px }
 .drive .then-step {
   margin-top: 6px;
   background: #0a1c38ed;
@@ -266,8 +255,6 @@
   .drive .turn-tile .turn { width: 28px; height: 28px }
   .drive .cue-copy .instruction-text, .drive .cue-head b { font-size: 12px }
   .drive .cue-head .numbers { font-size: 20px }
-  .drive .instruction .lanes { margin: 5px -9px -7px; padding: 4px 9px }
-  .drive .lane { height: 24px }
   .drive .trip { min-height: 46px; padding: 5px 9px; gap: 7px }
   .drive.driving .mini {
     left: auto;

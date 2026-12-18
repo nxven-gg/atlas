@@ -1,7 +1,7 @@
 import type { Place, Point, Route, RoutePreferences } from '../types'
 import { assertDomesticRoute, assertEndpoints } from './domestic'
 import { bearing, distance, sampleRoute, validPoint } from './geo'
-import { parseSharedInput, searchNominatim } from './googlePlaces'
+import { parseSharedInput, searchNominatim, shortLinkHelp } from './googlePlaces'
 import { providerClient, UnsupportedRouteFormat } from './http'
 import { inMalaysia, malaysiaBounds } from './malaysia'
 import { nearbyShops, rankResults, searchShops } from './shops'
@@ -65,6 +65,7 @@ export async function searchPlaces(
 
   const shared = parseSharedInput(raw)
   if (shared.kind === 'place') return [shared.place]
+  if (shared.kind === 'short') throw new Error(shortLinkHelp)
 
   const text = shared.kind === 'query' ? shared.query : raw
   if (shared.kind === 'query' && shared.bias && inMalaysia(shared.bias)) bias = shared.bias

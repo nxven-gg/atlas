@@ -113,7 +113,16 @@ function binaryResponse(countries = ['MY'], crossesBorder = false) {
             null,
           )
           if (index === 1 && countries.length > 1) node.writeVarintField(3, 1)
-          if (index === 1) node.writeBooleanField(21, true)
+          if (index === 1) {
+            node.writeBooleanField(21, true)
+            for (const [angle, drive, use] of [[0, 1, 1], [0, 1, 1], [270, 2, 0], [70, 0, 25]]) {
+              node.writeMessage(2, (_, other) => {
+                if (angle) other.writeVarintField(1, angle)
+                other.writeVarintField(4, drive)
+                other.writeVarintField(7, use)
+              }, null)
+            }
+          }
         },
         null,
       )
@@ -172,6 +181,7 @@ describe('routing and search', () => {
 
   it('reads edge lane guidance, structures and known speed limits from Valhalla PBF', () => {
     const route = parseBinaryTrip(binaryResponse(), start, end)
+    expect(route.junctions).toEqual([{ at: route.distances[1], headings: [0, 270] }])
     expect(route.signals).toEqual([route.distances[1]])
     expect(route.maneuvers[0].laneStart).toBe(0)
     expect(route.segments?.[0]).toMatchObject({ name: 'Jalan Perak', lanes: 2, speedLimit: 50 })

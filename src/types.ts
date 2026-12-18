@@ -79,6 +79,8 @@ export type Route = {
   startRoad?: string
   destination: Place
   roads?: Road[]
+  /** Other roads at route nodes, with outbound geometry headings in degrees. */
+  junctions?: { at: number; headings: number[] }[]
   segments?: RoadSegment[]
   /** Mapped traffic signals in metres along the route, without phase information. */
   signals?: number[]

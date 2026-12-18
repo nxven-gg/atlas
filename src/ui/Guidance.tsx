@@ -1,10 +1,4 @@
 import {
-  ArrowUp,
-  ArrowUpLeft,
-  ArrowUpRight,
-  CornerUpLeft,
-  CornerUpRight,
-  CornerLeftUp,
   Flag,
   Coins,
   ArrowUpFromDot,
@@ -20,23 +14,6 @@ import type { useNavigation } from '../navigation'
 
 export type Drive = NonNullable<ReturnType<typeof useNavigation>['active']>
 
-function SymbolArrow({ direction }: { direction: string }) {
-  const Icon =
-    direction === 'uturn'
-      ? CornerLeftUp
-      : direction === 'left'
-        ? CornerUpLeft
-        : direction === 'right'
-          ? CornerUpRight
-          : direction.endsWith('left')
-            ? ArrowUpLeft
-            : direction.endsWith('right')
-              ? ArrowUpRight
-              : direction === 'straight'
-                ? ArrowUp
-                : null
-  return Icon ? <Icon size={26} strokeWidth={2.6} /> : <span>–</span>
-}
 export function Turn({ step }: { step: Maneuver }) {
   if (step.event === 'arrived') return <Flag className="turn" strokeWidth={2.6} />
   if (step.roundabout)
@@ -116,8 +93,6 @@ export function Instruction({
   const imminent = !arrived && next.event !== 'straight' && next.event !== 'arrived' && remaining <= 135
   const label = action(next)
   const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
-  const showLanes = nav.gps === 'tracking' && nav.progress >= (next.lanePreviewStart ?? next.laneStart ?? next.at - 120) &&
-    (!nav.laneCount || nav.laneCount === next.lanes?.length)
   if (nav.joiningStart) {
     const startRoad = nav.route.startRoad || nav.route.segments?.[0]?.name
     return (
@@ -152,8 +127,6 @@ export function Instruction({
     <>
       <button className={'instruction glass' + (imminent ? ' imminent' : '')}
         onClick={details} aria-label={'Route details. ' + formatDistance(remaining, unit) + '. ' + next.instruction +
-          (showLanes && next.lanes ? next.lanes.map((lane, i) => lane.recommended ?
-            ' Lane ' + (i+1) + ' from the left recommended.' : '').join('') : '') +
           (nav.nextSignal != null ? ' Traffic lights ahead.' : '')}>
         <div className="turn-tile"><Turn step={next} /></div>
         <div className="cue-copy">
@@ -168,28 +141,6 @@ export function Instruction({
           </div>
         </div>
         <ChevronRight className="hint" size={17} />
-        {showLanes && next.lanes?.length ? (
-          <div className="lanes" aria-label={next.lanes.length + ' lanes'}>
-            {next.lanes.length <= 5 && <span className="lane-caption">At turn</span>}
-            {next.lanes.map((lane, i) => (
-              <div
-                key={i}
-                aria-label={
-                  'Lane ' +
-                  (i + 1) +
-                  (lane.recommended ? ' recommended' : lane.valid ? ' valid' : '') +
-                  ' ' +
-                  lane.directions.join(' or ')
-                }
-                className={'lane ' + (lane.recommended ? 'recommended' : lane.valid ? 'valid' : '')}
-              >
-                {lane.directions.length
-                  ? lane.directions.map((d) => <SymbolArrow key={d} direction={d} />)
-                  : '–'}
-              </div>
-            ))}
-          </div>
-        ) : null}
       </button>
       {(nav.nextSignal != null || (afterNext && next.roundabout !== 'enter')) && (
         <button className="then-step glass" onClick={details}>

@@ -101,6 +101,23 @@ def test_planner(page, url):
     expect(page.get_by_text("Google Maps rejected the key.",exact=False)).to_be_visible()
     page.get_by_role('button',name='Use this place').click()
     expect(page.get_by_label("To",exact=True)).to_have_value('Sample Test')
+    # Home clipboard shortcut, Android share fields and a missing short-link resolver.
+    page.goto(url)
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable:true,
+      value:{readText:async ()=>'https://www.google.com/maps/place/Suria+KLCC/data=!3d3.1579!4d101.7117'}})""")
+    button('Paste destination from Google Maps').click()
+    expect(page.get_by_label('To', exact=True)).to_have_value('Suria KLCC')
+    expect(page.locator('.chosen-stop')).to_contain_text('3.15790, 101.71170')
+    page.goto(url + '?share_title=Sample+Test&share_text=Sample+Test%0Ahttps%3A%2F%2Fmaps.app.goo.gl%2Fabc')
+    expect(page.get_by_label('To', exact=True)).to_have_value('Sample Test')
+    expect(page.locator('.results .row').first).to_be_visible()
+    assert page.url == url
+    page.goto(url + '?share_title=Google+Maps&share_url=https%3A%2F%2Fmaps.app.goo.gl%2Fabc')
+    expect(page.locator('.warning')).to_contain_text('address')
+    expect(page.get_by_label('To', exact=True)).to_have_value('')
+    expect(button('Paste from Google Maps')).to_be_visible()
+    page.goto(url + '?share_text=geo%3A3.1579%2C101.7117%3Fq%3DSuria%2BKLCC')
+    expect(page.get_by_label('To', exact=True)).to_have_value('Suria KLCC')
     assert not errors, errors
     print('Automatic light, clock, GPS ordering, OSM hours, JSON key import and Google widget selection passed.')
 

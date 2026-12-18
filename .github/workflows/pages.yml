@@ -26,6 +26,7 @@ jobs:
           VITE_PHOTON_URL: ${{ vars.VITE_PHOTON_URL }}
           VITE_VALHALLA_URL: ${{ vars.VITE_VALHALLA_URL }}
           VITE_VALHALLA_CLIENT_ID: ${{ vars.VITE_VALHALLA_CLIENT_ID }}
+          VITE_MAPS_RESOLVER: ${{ vars.VITE_MAPS_RESOLVER }}
           VITE_MAP_STYLE: ${{ vars.VITE_MAP_STYLE }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

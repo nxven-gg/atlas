@@ -5,9 +5,9 @@ import { DrivingScene } from './world'
 import { guidance } from './voice'
 import { useSettings } from './storage'
 import { isNight, malaysiaTime, useClock } from './time'
-import { parseShareParams, useNavigation, type Fix } from './navigation'
+import { useNavigation, type Fix } from './navigation'
 import type { Route, Point } from './types'
-import { Planner, type Plan } from './ui/Planner'
+import { Planner, sharedPlan, type Plan } from './ui/Planner'
 import { Saved, same } from './ui/Saved'
 import { OfflineRoutes, SaveRoute } from './ui/Offline'
 import { Home } from './ui/Home'
@@ -26,18 +26,8 @@ const MapView = lazy(() => import('./map/MapView'))
 
 function initialShareState(): { screens: Screen[]; plan: Plan } {
   const params = new URLSearchParams(location.search)
-  try {
-    const shared = parseShareParams(location.search)
-    if (shared.kind === 'place') {
-      return { screens: ['Plan a drive'], plan: { To: shared.place } }
-    }
-    if (shared.kind === 'query') {
-      return { screens: ['Plan a drive'], plan: { field: 'To', query: shared.query } }
-    }
-  } catch {
-    const fallback = params.get('share_text') || params.get('share_url') || params.get('q') || ''
-    if (fallback) return { screens: ['Plan a drive'], plan: { field: 'To', query: fallback } }
-  }
+  const plan = sharedPlan(params)
+  if (plan) return { screens: ['Plan a drive'], plan }
   return { screens: params.has('directions') ? ['Plan a drive'] : [], plan: {} }
 }
 

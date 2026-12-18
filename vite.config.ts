@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { resolveMapsLink } from './tools/maps-link.ts'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -10,6 +11,21 @@ export default defineConfig({
     react(),
     {
       name: 'atlas-private-settings',
+      configureServer(server) {
+        server.middlewares.use('/api/maps-link', async (req, res) => {
+          res.setHeader('Cache-Control', 'no-store')
+          if (req.method !== 'POST' || !req.headers.origin || !URL.canParse(req.headers.origin) ||
+              new URL(req.headers.origin).host !== req.headers.host ||
+              Number(req.headers['content-length'] ?? Infinity) > 200) {
+            res.writeHead(403).end()
+            return
+          }
+          let body = ''
+          for await (const chunk of req) body += chunk
+          const target = await resolveMapsLink(body).catch(() => undefined)
+          res.writeHead(target ? 200 : 422, { 'Content-Type': 'text/plain' }).end(target)
+        })
+      },
       configResolved(config) {
         config.server.fs.deny.push('**/.local/**', '**/atlas-google.json')
       },

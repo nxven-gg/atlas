@@ -64,27 +64,27 @@ const environments = {
   },
 }
 
-// Ground, ground detail, ribbon, ribbon centre and luminous rim.
+// Ground and detail colours. Guidance stays blue in every theme.
 const prints = {
   realistic: [
-    ['#cee7e5','#68a8a7','#095eea','#079bff','#a1f6ff'],
-    ['#101f34','#457390','#144dda','#078aff','#70edff'],
+    ['#cee7e5','#68a8a7'],
+    ['#101f34','#457390'],
   ],
   cinematic: [
-    ['#f4d7b7','#cc8051','#2041bb','#227cff','#ffde93'],
-    ['#292038','#94617b','#4142c4','#8474ff','#ffbc7c'],
+    ['#f4d7b7','#cc8051'],
+    ['#292038','#94617b'],
   ],
   cyberpunk: [
-    ['#241346','#db51ff','#5b13e8','#007dff','#0efffb'],
-    ['#100d28','#9545e6','#6317fb','#0368e1','#09ffeb'],
+    ['#241346','#db51ff'],
+    ['#100d28','#9545e6'],
   ],
   'low-poly': [
-    ['#eaf4ff','#56b4be','#00738f','#00a3b6','#92fff4'],
-    ['#162e37','#6bb4ba','#007c8e','#00ad9d','#bcffe5'],
+    ['#eaf4ff','#56b4be'],
+    ['#162e37','#6bb4ba'],
   ],
   voxel: [
-    ['#96cf87','#338452','#3936da','#2267ff','#a9ff83'],
-    ['#152d39','#499274','#3920d1','#824dff','#bbff78'],
+    ['#96cf87','#338452'],
+    ['#152d39','#499274'],
   ],
 }
 
@@ -99,7 +99,7 @@ export class ThemeManager {
 
   static resolve(id: Theme, night: boolean) {
     const base = environments[id]
-    const [ground, ink, ribbon, core, glow] = prints[id][night ? 1 : 0]
+    const [ground, ink] = prints[id][night ? 1 : 0]
     const daylight = id === 'realistic' && !night
     return {
       ...base,
@@ -111,7 +111,10 @@ export class ThemeManager {
         sun: '#fffaf0',
         fog: 460,
       }),
-      ground, ink, ribbon, core, glow,
+      ground, ink,
+      ribbon: night ? '#1452f4' : '#095eea',
+      core: night ? '#159aff' : '#079bff',
+      glow: '#a1f6ff',
       daylight,
       id,
       night,

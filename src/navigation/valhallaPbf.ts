@@ -143,6 +143,19 @@ function readEdge(edge: PbfReader): Edge {
   return result
 }
 
+// TripLeg.IntersectingEdge describes roads other than the two route edges.
+// Heading zero (north) is a protobuf default and may be absent on the wire.
+function intersectingHeading(edge: PbfReader) {
+  let heading = 0, driveability = 0, use = 0, tag
+  while ((tag = edge.nextField())) {
+    if (tag === 1) heading = edge.readVarint()
+    if (tag === 4) driveability = edge.readVarint()
+    if (tag === 7) use = edge.readVarint()
+  }
+  // Include incoming one-way streets too. Only the planned path is highlighted.
+  return driveability && use <= 12 && heading < 360 ? heading : undefined
+}
+
 function readDirection(step: PbfReader): Direction {
   const result: Direction = {
     type: 0,
@@ -228,6 +241,7 @@ function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destin
   const maneuvers: Direction[] = []
   const admins: string[] = []
   const visited = new Set<number>()
+  const intersections = new Map<number, Set<number>>()
   const signalIndices = new Set<number>()
   let shape = ''
   let time = 0
@@ -240,6 +254,14 @@ function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destin
       let key
       while ((key = node.nextField())) {
         if (key === 1) edges.push(readEdge(message(node)))
+        if (key === 2 && incoming) {
+          const heading = intersectingHeading(message(node))
+          if (heading !== undefined) {
+            const headings = intersections.get(incoming.end) ?? new Set<number>()
+            headings.add(heading)
+            intersections.set(incoming.end, headings)
+          }
+        }
         if (key === 3) index = node.readVarint()
         if (key === 21 && node.readBoolean() && incoming) signalIndices.add(incoming.end)
       }
@@ -273,6 +295,9 @@ function buildBinaryRoute(trip: PbfReader, leg: PbfReader, origin: Place, destin
   route.countries = [...new Set(Array.from(visited, (index) => admins[index]).filter(Boolean))]
   route.crossesBorder = edges.some((edge) => edge.crossesBorder)
   route.signals = Array.from(signalIndices, i => route.distances[i]).filter(Number.isFinite)
+  route.junctions = Array.from(intersections, ([i, headings]) => ({
+    at: route.distances[i], headings: [...headings],
+  })).filter(({ at }) => at > 0 && at < route.meters)
   const sections = roadSections(edges, route.distances)
   if (sections.length) route.segments = sections
   route.hasToll = hasToll

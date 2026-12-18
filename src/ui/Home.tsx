@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   BriefcaseBusiness,
   ChevronRight,
+  ClipboardPaste,
   Clock3,
   House,
   LocateFixed,
@@ -18,7 +19,7 @@ import type { Place, Point } from '../types'
 import type { Settings } from '../storage'
 import { locate, type Fix } from '../navigation'
 import type { Screen } from './Panel'
-import type { Plan } from './Planner'
+import { readMapsClipboard, sharedPlan, type Plan } from './Planner'
 
 const HomeMap = lazy(() => import('../map/HomeMap'))
 
@@ -79,6 +80,14 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
       active.current++
     }
   }, [])
+  async function pasteDestination() {
+    try {
+      const text = await readMapsClipboard()
+      plan(sharedPlan(new URLSearchParams({ share_text: text })) ?? { field: 'To' })
+    } catch (error) {
+      plan({ field: 'To', message: (error as Error).message })
+    }
+  }
   function pin(place: Place) {
     if (picking?.pinName && place.source === 'Pin') place = { ...place, name: picking.pinName }
     const field = picking?.field || 'To'
@@ -171,6 +180,11 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
                   {name}
                 </button>
               ))}
+              <button className="paste-maps" aria-label="Paste destination from Google Maps"
+                title="Paste a place, address or Google Maps link" onClick={pasteDestination}>
+                <i><ClipboardPaste /></i>
+                Paste
+              </button>
               <button className="saved" onClick={() => open('Saved places')}>
                 <i>
                   <Star />

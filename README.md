@@ -4,9 +4,9 @@
 
 [Route map](docs/route.png) | [3D preview from a parked start](docs/parked-start.png) · [Phone preview](docs/mobile.png) · [Traffic lights](docs/traffic-lights.png) · [Desktop preview](docs/desktop.png) · [Providers and location handling](ROUTING.md)
 
-![Lane guidance on a calculated Kuala Lumpur route, tested using simulated GPS](docs/desktop.png)
+<img src="docs/fork-day.png" width="300" alt="Daytime fork with a gray left road and the right branch highlighted in blue"> <img src="docs/fork-night.png" width="300" alt="The same right fork at night">
 
-The driving previews use simulated GPS on a Kuala Lumpur route with a simplified map style.
+The fork previews use a simulated junction and GPS position. The linked Kuala Lumpur previews above show an earlier build.
 
 ## Run locally
 
@@ -38,7 +38,16 @@ Type a name or a category such as **petrol**, **farmasi** or **coffee**. Atlas c
 
 For optional in-app Google listings, enable billing, Maps JavaScript API and [Places UI Kit](https://developers.google.com/maps/documentation/javascript/places-ui-kit/get-started) in Google Cloud. Restrict a browser key to the website and those services. Under **Settings → Google Maps places**, paste the key or select **Import JSON** and choose a private file containing only `{"googleApiKey":"YOUR_BROWSER_KEY"}`. Keep it outside the public website. Google may charge for requests. Select **Google Maps** in search, choose a result to view its photos and hours when available, then choose **Use this place** to route to its pin. Atlas uses your query as the label.
 
-For unlisted businesses, choose **Drop a pin for this place** and tap the entrance. Coordinates, full map links with a pin and shared names also work. Short links without a name or coordinates cannot be resolved locally. Check the selected location before driving.
+For unlisted businesses, choose **Drop a pin for this place** and tap the entrance. Coordinates, full map links with a pin and shared names also work. Check the selected location before driving.
+
+## Bring a place over from Google Maps
+
+- On Android, install ATLAS from Chrome. Open a place in Google Maps, tap **Share** and choose **ATLAS** if it appears in the [system share sheet](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target).
+- On iPhone or any device without that option, copy the address or a full Google Maps link. Open ATLAS and tap **Paste** beside Home and Work. If clipboard access is blocked, press and hold **To** and paste there.
+- Exact Malaysian pins fill **To**. Shared names and addresses bring up matches to choose from. Check the destination and tap **Route from my location** or select a start. These steps need no Google API key.
+- A short link such as `maps.app.goo.gl/…` may contain only a code. If Atlas asks for the address, copy the street address from the place card instead of using **Copy link**. For automatic expansion see [short-link setup](ROUTING.md#google-maps-shares).
+
+For a reusable [iPhone share shortcut](https://support.apple.com/en-asia/guide/shortcuts/apd163eb9f95/10.0/ios/27), create a shortcut that accepts URLs from the share sheet. Pass the input through **Expand URL** and **URL Encode**. In **Open URLs**, use `https://nxven-gg.github.io/atlas/?share_url=` followed by the encoded result. Replace the base URL if hosting Atlas elsewhere.
 
 The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road between them. Cross-border routes, including routes via Brunei, are unavailable. GPS guidance pauses outside the service area.
 
@@ -51,12 +60,12 @@ The [Malaysia boundary](docs/MALAYSIA.md) applies to both stops and the road bet
 
 When parked beside a mapped road, the starting point **A** can be a short distance away. The **3D preview** shows the car at A. The minimap shows your GPS position and the start together. You can switch to 2D or change the camera before driving. Turn guidance starts automatically when GPS matches the road. After a missed turn, Atlas shows the map while it recalculates using a fresh GPS position and a connection. **Retry** requests another calculation if needed.
 
-The coloured ribbon follows the route. Cyan tiles show recommended lanes, white arrows indicate other valid choices and grey arrows show other markings. An unmarked approach has no lane recommendation. GPS cannot determine the exact lane occupied. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
+The blue line and white chevrons follow the selected road through forks and exits. Other mapped roads remain visible in grey. The display does not indicate lane count or your lane position. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
 ## Save a route for offline use
 
 1. Open the production build online and let the service worker finish installing. Preview a route and choose **Save offline**. You can also save from **Route details** while navigating.
-2. Open **Saved → Offline routes**, select the trip and tap **Start GPS**. Manually planned starts still wait for you to join the road near A. The route line, 3D road, turns, mapped signals and mapped lane guidance use data stored on this device.
+2. Open **Saved → Offline routes**, select the trip and tap **Start GPS**. Manually planned starts still wait for you to join the road near A. The route line, 3D road, turns, mapped signals and available junction headings use data stored on this device.
 3. Use the trash button and confirm **Delete** to remove a drive. Browser storage can be evicted. Recheck your trip online after road changes.
 
 Without data, the minimap shows a route outline. New routes, recalculation, remote map tiles and live place searches need internet. Speech availability depends on installed voices. Keep Atlas in the foreground.
@@ -85,7 +94,7 @@ ATLAS caches the app shell and theme previews. Save a trip before disconnecting 
 
 1. Put the **contents** of this project at the root of a GitHub repository. Include `.github/workflows/pages.yml` and `package-lock.json`. Keep private files, dependency folders and archives out of the repository.
 2. Under **Settings → Pages**, select **GitHub Actions** as the source. See [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
-3. Configure public build variables under **Settings → Secrets and variables → Actions → Variables** if overriding providers. The workflow reads `VITE_VALHALLA_CLIENT_ID`, `VITE_VALHALLA_URL`, `VITE_PHOTON_URL` and `VITE_MAP_STYLE`. All Vite values are public in the deployed app.
+3. Configure public build variables under **Settings → Secrets and variables → Actions → Variables** if overriding providers. The workflow reads `VITE_VALHALLA_CLIENT_ID`, `VITE_VALHALLA_URL`, `VITE_PHOTON_URL`, `VITE_MAP_STYLE` and `VITE_MAPS_RESOLVER`. All Vite values are public in the deployed app.
 4. Routing uses the same defaults on Pages and localhost. Review [provider conditions](ROUTING.md) before wider use. The ATLAS deployment identifies itself in its routing requests and has a [public testing notice](https://github.com/valhalla/valhalla/discussions/6610). Identify a separate deployment with its own client ID and notice.
 5. Push to `main` or run **Actions → Publish ATLAS → Run workflow**. The workflow installs dependencies, tests, type-checks, builds and deploys `dist/`. Open the URL reported by the deployment, usually `https://<owner>.github.io/<repository>/`.
 
@@ -107,7 +116,7 @@ The drive test checks six viewport sizes, the smallest active header, place savi
 
 ## Scope and field checks
 
-The live route uses Valhalla geometry projected into local metres. Nearby roads come from compatible map tiles as they load. The driving scene and 2D views omit buildings. Coverage varies by location and zoom. Widths, lane meshes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
+The live route uses Valhalla geometry projected into local metres. Nearby roads come from compatible map tiles as they load. The driving scene and 2D views omit buildings. Coverage varies by location and zoom. Widths, junction shapes, vertical separation and the placement of scenery are approximations. The renderer uses available bridge, tunnel and layer information. Complex junctions may have missing or ambiguous branches. The route estimate uses provider durations without a live traffic feed.
 
 Keep the app in the foreground during GPS testing. Location accuracy, background suspension, device audio policy, MP4 decoding and WebGL performance vary by phone. Before relying on guidance, validate position matching and rerouting on parallel roads, elevated junctions and tunnel approaches, measure heat and battery use, and test installation, speech and audio on physical iOS and Android devices. Use a passenger or controlled test environment for road trials.
 

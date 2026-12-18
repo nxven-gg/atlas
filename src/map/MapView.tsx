@@ -329,27 +329,43 @@ export default function MapView(props: Props) {
     })
     let last: Point | undefined
     let lastRoute: Route | undefined
+    let pending: ReturnType<typeof setTimeout> | undefined
+    let dirty = true
     const refreshContext = () => {
-      if (disposed || latest.current.overview || view.getZoom() < 14 || !view.isStyleLoaded()) return
+      pending = undefined
+      if (disposed || latest.current.overview || view.getZoom() < 14) return
       const currentRoute = latest.current.route
       if (currentRoute !== lastRoute) {
         lastRoute = currentRoute
         last = undefined
       }
-      const here = latest.current.position
+      const here = latest.current.joiningStart ? currentRoute.points[0] : latest.current.position
       const center = view.getCenter()
-      if ((last && distance(last, here) < 140) || distance(here, { lon: center.lng, lat: center.lat }) > 200)
+      if ((!dirty && last && distance(last, here) < 85) || distance(here, { lon: center.lng, lat: center.lat }) > 200)
         return
+      if (!view.getStyle()?.layers) return
       const next = enrich(currentRoute, view, here)
       if (next !== currentRoute) {
+        dirty = false
         last = here
         latest.current.onContext(next)
       }
     }
-    view.on('idle', refreshContext)
-    view.on('moveend', refreshContext)
+    // Tile arrivals can lag a move or occur while GPS animation keeps the map busy.
+    // Coalesce events without postponing updates on a continuously moving map.
+    const scheduleContext = () => {
+      if (!pending && !latest.current.overview) pending = setTimeout(refreshContext, 250)
+    }
+    view.on('sourcedata', (event) => {
+      if (event.source?.type !== 'vector' || (!event.tile && event.sourceDataType !== 'content')) return
+      dirty = true
+      scheduleContext()
+    })
+    view.on('idle', scheduleContext)
+    view.on('moveend', scheduleContext)
     return () => {
       disposed = true
+      clearTimeout(pending)
       clearTimeout(timer)
       observer.disconnect()
       setMap(undefined)

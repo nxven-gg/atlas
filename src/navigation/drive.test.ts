@@ -40,13 +40,12 @@ describe('driving display', () => {
     expect(travelFix({ ...last, timestamp: 2000 }, last).speed).toBeNull()
   })
 
-  it('keeps the ribbon centred without arrows and on the correct side for a mapped right turn', () => {
-    expect(new RoadPath(route, 0).at(at - 16).shift).toBe(0)
+  it('follows the road centre through a right fork regardless of lane counts or arrows', () => {
+    const unmarked = new RoadPath(route, 0)
     const lanes = lanesFor([{ directions: 2 }, { directions: 66, active: 64 }], 'right')
     const path = new RoadPath({ ...route, maneuvers: [{ ...route.maneuvers[0], lanes, laneStart: at-60 }] }, 0)
-    expect(path.at(at - 70).shift).toBeCloseTo(0, 3)
-    expect(path.at(at - 15).shift).toBeGreaterThan(1.5)
-    expect(path.at(at - 3).shift).toBeGreaterThan(1.2)
+    for (const d of [at - 70, at - 15, at - 3, at, at + 10])
+      expect(path.at(d)).toEqual(unmarked.at(d))
     expect(path.at(at).angle).toBeCloseTo(Math.PI / 4, 2)
     expect(Math.abs(path.at(at + 0.1).angle - path.at(at - 0.1).angle)).toBeLessThan(0.05)
   })

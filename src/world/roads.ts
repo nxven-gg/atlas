@@ -1,9 +1,9 @@
 import * as T from 'three'
-import type { Maneuver, Road, Route } from '../types'
-import type { Point } from './geometry'
+import type { Maneuver, Route } from '../types'
+import { branchesFor } from './branches'
 import type { Look } from './themes'
 import type { CrossSection } from './path'
-import { RoadPath, level, offset, roadSize, toLocal } from './path'
+import { RoadPath, offset } from './path'
 import { canvasMap, Instances, random, Surface } from './geometry'
 
 function paving(theme: Look) {
@@ -53,120 +53,6 @@ function ribbonMap(theme: Look) {
     ctx.lineTo(64, 173)
     ctx.lineTo(98, 224)
     ctx.stroke()
-  })
-}
-
-function paintLaneArrows(path: RoadPath, arrows: Surface, start: number, end: number) {
-  const painted = new Set<number>()
-  for (const step of path.approaches) {
-    if (!step.lanes) continue
-    const block = Math.floor((step.at - 21) / 11)
-    for (const n of [block, block - 2]) {
-      const at = n * 11 + 6.5
-      if (at < Math.max(start, 3, step.laneStart ?? 0) || at >= end || painted.has(n)) continue
-      const p = path.at(at)
-      const width = p.width / p.lanes
-      if (
-        p.lanes !== step.lanes.length ||
-        width < 2.9 ||
-        Math.cos(path.at(at + 2).angle - path.at(at - 2).angle) < 0.98
-      )
-        continue
-      painted.add(n)
-      for (const [i, lane] of step.lanes.entries()) {
-        const center = (i - (p.lanes - 1) / 2) * width
-        const color = lane.recommended ? '#ffffff' : lane.valid ? '#b1f7ff' : '#d5e4f4'
-        const singleTurn = lane.directions.length === 1 && lane.directions[0] !== 'uturn'
-        const centerShift = singleTurn
-          ? lane.directions[0].endsWith('left')
-            ? 0.34
-            : lane.directions[0].endsWith('right')
-              ? -0.34
-              : 0
-          : 0
-        const point = (x: number, z: number) => offset(p, center + centerShift + x, 0.074, z)
-        const bar = (x: number, z: number, ex: number, ez: number, thickness: number) => {
-          const length = Math.hypot(ex - x, ez - z)
-          const dx = ((ez - z) * thickness) / length,
-            dz = ((x - ex) * thickness) / length
-          arrows.quad(
-            point(x - dx, z - dz),
-            point(x + dx, z + dz),
-            point(ex + dx, ez + dz),
-            point(ex - dx, ez - dz),
-            color,
-          )
-        }
-        const tip = (a: Point, b: Point, c: Point) => arrows.quad(a, b, c, c, color)
-        if (!lane.directions.length) continue
-        bar(0, -1.6, 0, 0.35, 0.16)
-        for (const direction of lane.directions) {
-          if (direction === 'straight') {
-            bar(0, 0.3, 0, 0.98, 0.16)
-            tip(point(-0.62, 0.94), point(0, 1.92), point(0.62, 0.94))
-          } else if (direction === 'uturn') {
-            const side = step.side === 'left' ? -1 : 1
-            bar(0, 0, 0, 0.95, 0.16)
-            bar(-side * 0.16, 0.95, side * 0.94, 0.95, 0.16)
-            bar(side * 0.78, 0.95, side * 0.78, 0.22, 0.16)
-            tip(point(side * 0.3, 0.23), point(side * 0.78, -0.61), point(side * 1.26, 0.23))
-          } else if (direction.endsWith('left') || direction.endsWith('right')) {
-            const side = direction.endsWith('left') ? -1 : 1
-            if (direction.startsWith('slight') || direction.startsWith('merge')) {
-              bar(0, 0.18, side * 0.69, 1.03, 0.16)
-              tip(point(side * 0.18, 1.31), point(side * 1.08, 1.67), point(side * 1.04, 0.55))
-            } else {
-              bar(-side * 0.16, 0.35, side * 0.5, 0.35, 0.18)
-              tip(point(side * 0.42, 1.1), point(side * 1.24, 0.35), point(side * 0.42, -0.4))
-            }
-          }
-        }
-      }
-    }
-  }
-  return painted
-}
-
-function branchSections(path: RoadPath, road: Road) {
-  const source = road.points.map((p) => toLocal(path.origin, p))
-  const points = [source[0]]
-  // Round corners within the adjacent spans. Keep junction endpoints fixed.
-  for (let i = 1; i < source.length - 1; i++) {
-    const a = source[i-1], b = source[i], c = source[i+1]
-    const before = Math.hypot(a.x-b.x, a.z-b.z), after = Math.hypot(c.x-b.x, c.z-b.z)
-    const trim = Math.min(9, before * 0.46, after * 0.46)
-    if (trim < 0.1) continue
-    const turn = Math.acos(T.MathUtils.clamp(
-      ((b.x-a.x)*(c.x-b.x)+(b.z-a.z)*(c.z-b.z))/(before*after), -1, 1))
-    const count = Math.ceil(turn * 7)
-    if (count < 2) {
-      points.push(b)
-      continue
-    }
-    for (let j = 0; j <= count; j++) {
-      const t = j/count
-      const u = (1-t)**2*trim/before, v = t*t*trim/after
-      points.push({ x: b.x+(a.x-b.x)*u+(c.x-b.x)*v, z: b.z+(a.z-b.z)*u+(c.z-b.z)*v })
-    }
-  }
-  points.push(source.at(-1)!)
-  const size = roadSize(road)
-  let d = 0
-  return points.map((point, i): CrossSection => {
-    const before = points[Math.max(0, i - 1)],
-      after = points[Math.min(i + 1, points.length - 1)]
-    d += Math.hypot(point.x - before.x, point.z - before.z)
-    return {
-      ...point,
-      ...size,
-      y: level(road) - 0.035,
-      at: d,
-      angle: Math.atan2(after.x - before.x, before.z - after.z),
-      bridge: !!road.bridge,
-      tunnel: !!road.tunnel,
-      slope: 0,
-      shift: 0,
-    }
   })
 }
 
@@ -256,7 +142,7 @@ function turnBeacon(root: T.Group, path: RoadPath, step: Maneuver, theme: Look) 
   const sign = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, fog: false }))
   sign.center.set(0.5, 0.1)
   sign.scale.set(3.4, 3.4, 1)
-  sign.position.set(...offset(at, at.shift, 1.65))
+  sign.position.set(...offset(at, 0, 1.65))
   sign.renderOrder = 6
   root.add(sign)
 }
@@ -320,7 +206,7 @@ function destinationMarker(root: T.Group, path: RoadPath, distance: number) {
   const pin = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false, fog: false }))
   pin.center.set(0.5, 0.06)
   pin.scale.set(4.8, 6, 1)
-  pin.position.set(...offset(end, end.shift, 0.12))
+  pin.position.set(...offset(end, 0, 0.12))
   root.add(pin)
 }
 
@@ -381,8 +267,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   const roadTone = new T.Color(theme.asphalt).multiplyScalar(
     theme.night ? 0.89 : theme.daylight ? 1.18 : 1.57,
   )
-  const branchTone = new T.Color(theme.ground).lerp(roadTone, theme.night || theme.neon ? 0.48 : 0.53)
-  const arrowBlocks = paintLaneArrows(path, lines, start, end)
+  const branchTone = theme.night || theme.neon ? new T.Color('#536781') : roadTone
   const segments: CrossSection[] = []
   for (let d = start; d < end; d += 1) {
     const section = path.at(d)
@@ -427,11 +312,8 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     }
     return [low, high]
   })
-  const sections = [segments, ...(route.roads || []).map((road) => branchSections(path, road))]
-  const branches = sections
-    .slice(1)
-    .flat()
-    .filter((p) => Math.hypot(p.x, p.z) < 670)
+  const { chains, occupied } = branchesFor(route, path, start, end)
+  const sections = [segments, ...chains]
   for (const [index, chain] of sections.entries()) {
     const main = index === 0
     // Semicircular caps remove square ends where side streets meet and at cul-de-sacs.
@@ -445,7 +327,6 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     for (let i = 1; i < chain.length; i++) {
       const a = chain[i - 1],
         b = chain[i]
-      if (!main && Math.min(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) > 680) continue
       const length = b.at - a.at
       if (length < 0.005) continue
       const [leftA, rightA] = main ? easedCurbs[i-1] : [a.half, a.half]
@@ -473,21 +354,10 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
         offset(b, rightB, 0),
         offset(b, -leftB, 0),
         a.tunnel ? '#333846' : main ? roadTone : branchTone,
-        a.lanes,
+        1,
         length / 5,
         a.at / 5,
       )
-      const curvature = Math.abs(Math.sin(b.angle - a.angle)) / length
-      const divider = main ? 0.102 : 0.07
-      if (curvature * a.half < 0.95 && Math.floor(a.at / 3) % 2 === 0 && a.lanes === b.lanes && (main || length <= 6)) {
-        for (let j = 1; j < a.lanes; j++) {
-          const fraction = j / a.lanes - 0.5
-          const x = fraction * a.width
-          const endX = fraction * b.width
-          if (x < -leftA+1 || x > rightA-1 || endX < -leftB+1 || endX > rightB-1) continue
-          strip(lines, x - divider, x + divider, 0.014, theme.markings, endX - divider, endX + divider)
-        }
-      }
       const nextPost = b.at - previousPost >= (a.bridge ? 13 : 8)
       if (nextPost) previousPost = b.at
       for (const side of [-1, 1]) {
@@ -503,15 +373,19 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
             endOuter + side * from,
             endOuter + side * to,
           )
-        if (main) {
-          margin(-0.8, -0.63, 0.014, theme.markings)
-          margin(-0.23, 0, 0.012, theme.edge)
-          if (!a.tunnel && !a.bridge) {
-            margin(0, 0.32, -0.06, theme.rail)
-            margin(0.32, 0.5, -0.061, theme.ground)
-            margin(0.5, 0.55, -0.061, theme.ink)
-            if (Math.floor(a.at) % 9 === 0) margin(-0.47, -0.34, 0.018, theme.shoulder)
-          }
+        // Keep the unselected exit open all the way through the shoulder.
+        if (!main) {
+          margin(-0.21, 0, 0.009, theme.edge)
+          continue
+        }
+        if (occupied(...offset(a, outer, 0))) continue
+        margin(-0.8, -0.63, 0.014, theme.markings)
+        margin(-0.23, 0, 0.012, theme.edge)
+        if (!a.tunnel && !a.bridge) {
+          margin(0, 0.32, -0.06, theme.rail)
+          margin(0.32, 0.5, -0.061, theme.ground)
+          margin(0.5, 0.55, -0.061, theme.ink)
+          if (Math.floor(a.at) % 9 === 0) margin(-0.47, -0.34, 0.018, theme.shoulder)
         }
         if (a.tunnel) {
           const x = outer
@@ -560,13 +434,6 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
           continue
         }
         if (a.bridge) {
-          if (
-            main &&
-            branches.some(
-              (p) => Math.abs(p.y - a.y) < 2 && Math.hypot(p.x - a.x, p.z - a.z) < a.half + p.half + 1,
-            )
-          )
-            continue
           const h = theme.voxel ? 0.73 : 0.62
           const wall = (from: number, to: number, dx: number, color: string) => {
             rails.quad(
@@ -595,28 +462,27 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
           }
         }
       }
-      if (a.tunnel) {
+      if (main && a.tunnel) {
         strip(tunnel, -a.half - 0.39, a.half + 0.39, 8.46, '#212430')
         strip(tunnel, -a.half - 1, a.half + 1, 8.63, '#41454e')
       }
-      if (a.bridge && nextPost && a.y > 1)
+      if (main && a.bridge && nextPost && a.y > 1)
         posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
       if (!main || b.at <= 0 || a.at >= route.meters) continue
       const nearTurn = turnZones.some((step) => a.at >= step.at - 38 && a.at <= step.at + 8)
       for (const [surface, w, t] of [
-        [ribbon, 1.32, 0.034],
+        [ribbon, 1.62, 0.034],
         [glow, nearTurn ? 2.15 : 1.72, 0.021],
       ] as const) {
-        const arrow = arrowBlocks.has(Math.floor(a.at / 11))
         surface.quad(
-          offset(a, a.shift - w, t),
-          offset(a, a.shift + w, t),
-          offset(b, b.shift + w, t),
-          offset(b, b.shift - w, t),
-          surface === ribbon ? '#ffffff' : nearTurn ? (theme.neon ? '#00f9ff' : '#ffae00') : theme.ribbon,
+          offset(a, -w, t),
+          offset(a, w, t),
+          offset(b, w, t),
+          offset(b, -w, t),
+          surface === ribbon ? '#ffffff' : theme.ribbon,
           1,
-          arrow ? 0 : length / 11,
-          arrow ? 0 : a.at / 11,
+          length / 11,
+          a.at / 11,
         )
       }
     }
@@ -625,14 +491,9 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     for (let d = Math.ceil((start - 17) / 32) * 32 + 17; d <= end; d += 32) {
       const p = path.at(d)
       if (route.maneuvers.some((step) => Math.abs(d - step.at) < 14)) continue
-      if (
-        p.tunnel ||
-        branches.some(
-          (q) => Math.abs(q.y - p.y) < 2 && Math.hypot(q.x - p.x, q.z - p.z) < p.half + q.half + 1,
-        )
-      )
-        continue
+      if (p.tunnel) continue
       for (const side of [-1, 1]) {
+        if (occupied(...offset(p, side * p.half, 0))) continue
         const x = side * (p.half + 0.24)
         const pole = theme.neon ? '#42547b' : '#596679'
         posts.add(pole, ...offset(p, x, 4.72), 0.124 + pad, 9.58, 0.124 + pad, -p.angle)

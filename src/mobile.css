@@ -25,10 +25,6 @@
   .instruction-text {
     margin-top: 8px;
   }
-  .lanes {
-    padding-top: 9px;
-    margin-top: 11px;
-  }
 }
 @media (max-width: 935px) {
   :root {
@@ -217,28 +213,6 @@
   }
   .instruction-text strong {
     display: block;
-  }
-  .lanes,
-  .no-lanes {
-    border: none;
-    border-left: 1px solid var(--border);
-    padding: 0 0 0 10px;
-    margin: 0;
-    grid-row: 1/3;
-    grid-column: 3;
-    gap: 3px;
-    min-width: 0;
-  }
-  .lane {
-    height: 42px;
-    max-width: 43px;
-    border-radius: 9px;
-  }
-  .lane svg {
-    width: 23px;
-  }
-  .no-lanes {
-    font-size: 12px;
   }
   .approx {
     font-size: 10px;
@@ -536,19 +510,6 @@
     font-size: 12px;
     line-height: 1.25;
     -webkit-line-clamp: 2;
-  }
-  .lanes,
-  .no-lanes {
-    padding-top: 5px;
-    margin-top: 6px;
-    font-size: 11px;
-  }
-  .lane {
-    height: 26px;
-    border-radius: 7px;
-  }
-  .lane svg {
-    width: 19px;
   }
   .mini,
   .junction {

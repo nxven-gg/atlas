@@ -90,7 +90,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     if (Math.abs(progress - anchor) > 115) remake()
 
     const p = path.at(progress)
-    car.position.set(...offset(p, p.shift, 0.031))
+    car.position.set(...offset(p, 0, 0.031))
     car.rotation.set(Math.atan(p.slope), -p.angle, 0, 'YXZ')
 
     // Animate wheels, subtle sporty lean, and brake glow
