@@ -61,6 +61,7 @@ export function makeGround(theme: Look) {
 export function positionGround(
   ground: ReturnType<typeof makeGround>, path: RoadPath, sections: CrossSection[][],
 ) {
+  ground.renderOrder = -3
   ground.rotation.x = -Math.PI / 2
   ground.position.y = sections.some(chain => chain.some(p => p.y < -1)) ? -30 : -0.5
   ground.material.map!.offset.set((path.origin.lon * 1110) % 1, (path.origin.lat * 1111.95) % 1)

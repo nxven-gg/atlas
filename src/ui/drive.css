@@ -118,6 +118,26 @@
   padding: 0;
   -webkit-line-clamp: 2;
 }
+.drive .slow-traffic {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  margin-top: 6px;
+  padding: 7px 12px;
+  background: #311922f5;
+  border: 1px solid #ff996a;
+  border-radius: 16px;
+  color: white;
+  font: 650 13px/1.2 Inter;
+  font-variant-numeric: tabular-nums;
+}
+.drive .slow-traffic :is(svg,b) { color: #ffb77e }
+@media (max-height:620px), (max-width:365px) {
+  .drive .slow-traffic { font-size: 11px; padding: 6px 8px; gap: 3px 6px }
+}
 .drive .then-step {
   margin-top: 6px;
   background: #0a1c38ed;

@@ -4,6 +4,8 @@ import { baseMap, coords } from './base'
 import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
 import { distance, sampleRoute } from '../navigation'
+import { routeSection } from '../navigation/geo'
+import type { Slowdown } from '../navigation/slowdown'
 import type { Motion } from '../navigation/motion'
 import { useProgress } from '../navigation/useProgress'
 import { enrich } from './context'
@@ -20,6 +22,7 @@ interface Props {
   onSelectRoute?: (route: Route) => void
   position: Point
   motion: Motion
+  slowdown?: Slowdown
   heading: number
   full: boolean
   north: boolean
@@ -123,7 +126,7 @@ function midpoint(a: Point, b: Point) {
   return { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 }
 }
 
-function Sketch({ position, route, heading, north, full, motion, joiningStart, hidePosition }: Props) {
+function Sketch({ position, route, heading, north, full, motion, joiningStart, hidePosition, slowdown }: Props) {
   const frameStart = joiningStart && !full
   const center = frameStart ? midpoint(position, route.points[0]) : position
   const latScale = 111195
@@ -148,6 +151,8 @@ function Sketch({ position, route, heading, north, full, motion, joiningStart, h
       <g transform={'rotate(' + rotation + ')'} fill="none">
         <polyline points={points} stroke="#081937" strokeWidth={19 * size} />
         <polyline points={points} stroke="#19caff" strokeWidth={11 * size} />
+        {slowdown && <polyline points={routeSection(route, slowdown.from, slowdown.progress).map(point).join(' ')}
+          stroke="#ff532c" strokeWidth={11 * size} />}
         {route.signals?.filter(at => Math.abs(at-motion.progress) < 550).map(at => (
           <circle key={at} transform={'translate('+point(sampleRoute(route,at))+') scale('+size+')'} r="9" fill="#172337" stroke="#fff" strokeWidth="3"/>
         ))}
@@ -164,6 +169,19 @@ function Sketch({ position, route, heading, north, full, motion, joiningStart, h
       </g>
     </svg>
   )
+}
+
+function slowSection(route: Route, slowdown?: Slowdown) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: slowdown ? [{
+      type: 'Feature' as const, properties: {},
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: routeSection(route, slowdown.from, slowdown.progress).map(coords),
+      },
+    }] : [],
+  }
 }
 
 function routeGeoJson(route: Route) {
@@ -324,6 +342,14 @@ export default function MapView(props: Props) {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': night ? '#48ddff' : '#25c6ff', 'line-width': 5 },
       })
+      view.addSource('slowdown', { type: 'geojson', data: slowSection(latest.current.route, latest.current.slowdown) })
+      view.addLayer({
+        id: 'slowdown-line',
+        type: 'line',
+        source: 'slowdown',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ff532c', 'line-width': 6 },
+      })
       setMap(view)
       setFollow(true)
     })
@@ -374,6 +400,11 @@ export default function MapView(props: Props) {
       view.remove()
     }
   }, [online, night])
+  useEffect(() => {
+    if (!map || map !== current.current) return
+    const source = map.getSource('slowdown') as { setData?: (data: unknown) => void } | undefined
+    source?.setData?.(slowSection(route, props.slowdown))
+  }, [map, route, props.slowdown])
   useEffect(() => {
     if (!map || map !== current.current) return
     const activeSrc = map.getSource('atlas') as { setData?: (data: unknown) => void } | undefined

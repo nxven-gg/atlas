@@ -1,11 +1,13 @@
 import {
   Flag,
+  Timer,
   Coins,
   ArrowUpFromDot,
   MapPin,
   ChevronRight,
   RefreshCw,
 } from 'lucide-react'
+import { delayTime } from '../navigation/slowdown'
 import { splitPreview } from '../navigation/preview'
 import { useProgress } from '../navigation/useProgress'
 import type { Maneuver } from '../types'
@@ -101,7 +103,7 @@ export function Instruction({
   online: boolean
   preview3D: boolean
 }) {
-  const { next, afterNext } = nav
+  const { next, afterNext, slowdown } = nav
   const progress = useProgress(nav.motion)
   const remaining = Math.max(0, next.at - progress)
   const [number, suffix] = formatDistance(remaining, unit).split(' ')
@@ -162,6 +164,13 @@ export function Instruction({
         </div>
         <ChevronRight className="hint" size={17} />
       </button>
+      {slowdown && (
+        <button className="slow-traffic" onClick={details}>
+          <Timer size={16} aria-hidden="true" />
+          <span>Slow traffic · {delayTime(Math.floor((slowdown.last - slowdown.since) / 1000))}</span>
+          <b>~{delayTime(slowdown.lost)} lost</b>
+        </button>
+      )}
       {(nav.nextSignal != null || (afterNext && next.roundabout !== 'enter')) && (
         <button className="then-step glass" onClick={details}>
           {nav.nextSignal != null ? (
@@ -234,6 +243,14 @@ export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'
           <small>Start</small>
         </span>
       </div>
+      {nav.timeLost > 0 && (
+        <div className="row">
+          <Timer />
+          <span>Slowdowns · ~{delayTime(nav.timeLost)} lost this trip
+            <small>GPS estimate compared with planned travel time. Includes time already spent in slow traffic. Conditions ahead are unknown.</small>
+          </span>
+        </div>
+      )}
       <div className="row">
         <MapPin />
         <span>

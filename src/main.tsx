@@ -217,6 +217,7 @@ function App() {
               hidePosition={nav.joiningStart && !nav.fix}
               position={nav.position}
               motion={nav.motion}
+              slowdown={nav.slowdown && nav.slowdown.progress > nav.slowdown.from ? nav.slowdown : undefined}
               heading={nav.heading}
               online={online}
               full={showMap}

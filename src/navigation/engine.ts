@@ -3,6 +3,7 @@ import { bearing, distance, matchPosition, remainingSeconds, sampleRoute, validP
 import { locate, watchLocation, type Fix, type GpsState } from './geolocation'
 import { inMalaysia } from './malaysia'
 import { calculateRoute } from './providers'
+import { observeSlowdown, type Slowdown } from './slowdown'
 import { displayProgress, routeCourse, travelFix } from './motion'
 
 export type NavigationOptions = {
@@ -16,6 +17,8 @@ type State = {
   waitingForStart: boolean
   joiningStart: boolean
   progress: number
+  slowdown?: Slowdown
+  timeLost: number
   gps: GpsState
   fix: Fix | null
   error: string | null
@@ -30,6 +33,7 @@ function preview(route: Route): State {
     waitingForStart: false,
     joiningStart: false,
     progress: 0,
+    timeLost: 0,
     fix: null,
     gps: 'idle',
     error: null,
@@ -83,6 +87,7 @@ export function guidance(state: State) {
     fixTimestamp,
     motion,
     nextSignal,
+    slowdown: onRoute && liveFix && state.slowdown?.lost ? state.slowdown : undefined,
     remaining,
     next,
     afterNext,
@@ -344,9 +349,16 @@ export class Navigator {
       remaining <= 18 && fix.accuracy <= 30 && distance(fix, route.points[route.points.length - 1]) <= 22
     const matched =
       this.firstFix || progress - match.progress > 25 ? match.progress : Math.max(progress, match.progress)
+    const continuous = !this.firstFix && !this.state.offRoute && this.state.gps === 'tracking'
+    const previousSlowdown = continuous ? this.state.slowdown : undefined
+    const slowdown = observeSlowdown(route, matched, fix, previousSlowdown, continuous ? this.state.fix : null)
+    const counted = previousSlowdown && previousSlowdown.since === slowdown?.since ? previousSlowdown.lost : 0
+    const added = (slowdown?.lost ?? 0) - counted
     this.firstFix = false
     this.advance(arrived ? route.meters : Math.min(route.meters - 0.01, matched), {
       ...tracking,
+      slowdown,
+      timeLost: this.state.timeLost + added,
       rerouting: false,
       offRoute: false,
       error: null,
@@ -404,6 +416,7 @@ export class Navigator {
       this.misses = 0
       this.update({
         route,
+        slowdown: undefined,
         progress: 0,
         offRoute: false,
         rerouting: false,

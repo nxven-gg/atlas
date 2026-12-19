@@ -49,7 +49,22 @@ function drawBranches(root: T.Group, chains: CrossSection[][], theme: Look) {
       }
     }
   }
-  surface.addTo(root)
+  const height = new T.Plane(new T.Vector3(0, -1, 0))
+  const ahead = new T.Plane()
+  const mesh = surface.addTo(root, { clippingPlanes: [height, ahead], clipIntersection: true })
+  if (mesh) {
+    // Keep depth testing between the side roads, then start a fresh depth
+    // buffer for the route, vehicle and guidance above that backdrop.
+    mesh.renderOrder = -2
+    mesh.onAfterRender = renderer => renderer.clearDepth()
+  }
+  return (car: T.Vector3, bearing: number) => {
+    // Clip only elevated surfaces between the camera and the near road.
+    // Distant overpasses remain visible, even on a long viaduct.
+    height.constant = car.y + 2
+    ahead.normal.set(Math.sin(bearing), 0, -Math.cos(bearing))
+    ahead.constant = -ahead.normal.dot(car) - 85
+  }
 }
 
 function ribbonMap(theme: Look) {
@@ -338,7 +353,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   })
   const { chains, occupied } = branchesFor(route, path, start, end)
   const sections = [segments, ...chains]
-  drawBranches(root, chains, theme)
+  const cutAway = drawBranches(root, chains, theme)
   let previousPost = -Infinity
   for (let i = 1; i < segments.length; i++) {
     const a = segments[i - 1],
@@ -586,5 +601,5 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
   })
   posts.addTo(root, new T.BoxGeometry())
   lit.addTo(root, new T.BoxGeometry(), false)
-  return { sections, enclosure, beacons }
+  return { sections, enclosure, beacons, cutAway }
 }

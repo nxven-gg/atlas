@@ -68,6 +68,8 @@ At motorway speeds the follow camera pulls back and the minimap shows more road 
 
 When the route provides a side, the turn card previews the next motorway exit from up to 1.5 km away and other mapped forks from up to 800 m. The blue branch shows which side to take. The diagram is schematic. Follow posted road signs and markings.
 
+ATLAS cuts away nearby overhead roads in 3D to keep the vehicle and route visible under bridges. During sustained slow driving, an orange line marks the stretch already travelled slowly on the minimap and 2D map. The **Slow traffic** timer compares elapsed GPS time with the planned time for that stretch. Tap it for the estimated time lost across the trip. The estimate runs on this device without an account, including offline. It cannot report queues ahead or predict when one will clear. Delays already incurred are excluded from the remaining travel time.
+
 The blue line and white chevrons follow the selected road through forks and exits. Other mapped roads remain visible in grey. The display does not indicate lane count or your lane position. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
 ## Save a route for offline use

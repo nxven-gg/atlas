@@ -14,6 +14,16 @@ export function validPoint(point: Point): boolean {
   )
 }
 
+// Keep the observed stretch on the actual route, including intermediate bends.
+export function routeSection(route: Route, from: number, to: number): Point[] {
+  if (to <= from) return []
+  const first = interval(route.distances, from).high
+  const last = interval(route.distances, to).high
+  const inside = route.points.slice(first, last)
+  if (route.distances[last - 1] === to) inside.pop()
+  return [sampleRoute(route, from), ...inside, sampleRoute(route, to)]
+}
+
 export function distance(a: Point, b: Point): number {
   const haversine =
     Math.sin(((b.lat - a.lat) * RAD) / 2) ** 2 +

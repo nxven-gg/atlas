@@ -37,6 +37,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     powerPreference: 'high-performance',
     alpha: false,
   })
+  renderer.localClippingEnabled = true
   const camera = new T.PerspectiveCamera(46, 1, 0.23, 950)
   const scene = new T.Scene()
   const road = new T.Group()
@@ -45,6 +46,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
   let sky = createSky(scene, look),
     car: VehicleRig = makeVehicle(props.vehicle, look)
   let path!: RoadPath, anchor: number, enclosure: T.Group
+  let cutAway: ReturnType<typeof makeRoads>['cutAway']
   let beacons: ReturnType<typeof makeRoads>['beacons']
   let progress = props.progress,
     yaw = 0,
@@ -71,6 +73,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     const result = makeRoads(road, props.route, path, anchor, look)
     enclosure = result.enclosure
     beacons = result.beacons
+    cutAway = result.cutAway
     positionGround(ground, path, result.sections)
   }
 
@@ -144,6 +147,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     const cutaway = overhead || Math.abs(rotation) > 0.31 || distance > 17 || pitch > angle(24)
     enclosure.visible = !cutaway
     const bearing = yaw + rotation
+    cutAway(car.position, bearing)
     const horizontal = Math.cos(pitch) * distance
     camera.position.copy(car.position)
     camera.position.x -= Math.sin(bearing) * horizontal
