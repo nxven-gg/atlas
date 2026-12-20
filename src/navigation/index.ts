@@ -17,6 +17,6 @@ export function useNavigation(options: NavigationOptions) {
   const state = useSyncExternalStore(engine.subscribe, engine.snapshot)
   return {
     preview: engine.preview,
-    active: state ? { ...guidance(state), start: engine.start, stop: engine.stop, retryRoute: engine.retryRoute } : null,
+    active: state ? { ...guidance(state), start: engine.start, continueTrip: engine.continueTrip, stop: engine.stop, retryRoute: engine.retryRoute } : null,
   }
 }

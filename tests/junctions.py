@@ -33,6 +33,7 @@ def fixture(at, side):
         maneuver.update(exit='508', road='Shah Alam')
     return dict(points=points, roads=roads, distances=[0, at, total], meters=total, seconds=90,
                 origin=dict(name='Start', **points[0]), destination=dict(name='Finish', **points[-1]),
+                segments=[dict(start=0, end=total, speedLimit=80)] if at == 1250 else [],
                 signals=[16] if turn else [], maneuvers=[maneuver,
                     dict(at=total, event='arrived', instruction='Arrived.')])
 
@@ -89,9 +90,16 @@ def check(page, url, at, side):
         expect(page.locator('.split-diagram')).to_be_visible()
         expect(page.locator('.cue-head')).to_contain_text('Exit ' + side)
         expect(page.locator('.instruction-text')).to_contain_text('Exit 508')
-        mirrored = page.locator('.split-diagram g').get_attribute('transform')
-        assert bool(mirrored) == (side == 'left')
+        if at <= 800:
+            expect(page.locator('.mapped-fork')).to_be_visible()
+            assert len(page.locator('.mapped-fork path').first.get_attribute('d')) > 100
+            selected = page.locator('.mapped-fork polyline').last.get_attribute('points')
+            assert (float(selected.split()[-1].split(',')[0]) < 0) == (side == 'left')
+        else:
+            mirrored = page.locator('.split-diagram g').get_attribute('transform')
+            assert bool(mirrored) == (side == 'left')
     if at == 1250:
+        expect(page.locator('.speed.excessive')).to_contain_text('Over limit')
         # Check the actual rendered vehicle and blue ribbon under the deck.
         page.wait_for_timeout(1400)
         encoded = base64.b64encode(page.screenshot()).decode()
@@ -125,6 +133,7 @@ def check(page, url, at, side):
         page.evaluate("""() => {
           for (let t = 0; t <= 70; t += 10) driveFix(100 + t*2, 10+t, 2)
         }""")
+        expect(page.locator('.speed.excessive')).to_have_count(0)
         expect(page.locator('.slow-traffic')).to_contain_text('Slow traffic · 1m 10s')
         expect(page.locator('.slow-traffic')).to_contain_text('~1m 2s lost')
         for width, height in [(320, 650), (812, 375), (390, 844)]:

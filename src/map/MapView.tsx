@@ -8,7 +8,8 @@ import { routeSection } from '../navigation/geo'
 import type { Slowdown } from '../navigation/slowdown'
 import type { Motion } from '../navigation/motion'
 import { useProgress } from '../navigation/useProgress'
-import { enrich } from './context'
+import { enrich, offlineContext } from './context'
+import { followOfflineMap, offlineStyle } from './offline'
 import { malaysiaCamera, showCoverage } from './places'
 
 interface Props {
@@ -228,13 +229,17 @@ export default function MapView(props: Props) {
   const div = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
   const current = useRef<MapLibre | null>(null)
+  const [covered, setCovered] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const local = !online || unavailable
+  useEffect(() => setUnavailable(false), [online])
   const [failed, fail] = useState(false)
   const [follow, setFollow] = useState(true)
   const arrow = useRef<Marker | null>(null)
   const zoom = 15.35
   useEffect(() => {
     fail(false)
-    if (!online) return
+    setCovered(false)
     let view: MapLibre
     let disposed = false
     try {
@@ -242,7 +247,7 @@ export default function MapView(props: Props) {
         container: div.current!,
         center: coords(latest.current.position),
         zoom,
-        ...baseMap(night, false),
+        ...(!local ? baseMap(night, false) : { style: offlineStyle(night) }),
         transformConstrain: malaysiaCamera(),
         minZoom: 3,
         maxZoom: 20,
@@ -260,13 +265,14 @@ export default function MapView(props: Props) {
     current.current = view
     view.touchZoomRotate.disableRotation()
     if (latest.current.overview) fitTrip(view, latestBounds.current)
+    const fallback = () => local ? fail(true) : setUnavailable(true)
     const timer = setTimeout(() => {
-      if (!disposed && !view.getSource('atlas')) fail(true)
+      if (!disposed && !view.getSource('atlas')) fallback()
     }, 15000)
     view.on('dragstart', () => setFollow(false))
     view.on('error', (error) => {
       if (disposed || 'tile' in error) return
-      if (('sourceId' in error && error.sourceId === 'openmaptiles') || !view.getSource('atlas')) fail(true)
+      if (('sourceId' in error && error.sourceId === 'openmaptiles') || !view.getSource('atlas')) fallback()
     })
     view.on('webglcontextlost', () => fail(true))
     view.on('webglcontextrestored', () => fail(false))
@@ -279,7 +285,12 @@ export default function MapView(props: Props) {
       if (disposed) return
       clearTimeout(timer)
       fail(false)
-      showCoverage(view, night)
+      if (!local) showCoverage(view, night)
+      else followOfflineMap(view, roads => {
+        setCovered(roads.length > 0)
+        const { route, position, overview } = latest.current
+        if (!overview) latest.current.onContext(offlineContext(route, roads, position))
+      })
       view.addSource('atlas-alts', {
         type: 'geojson',
         data: altsGeoJson(latest.current.route, latest.current.routes, latest.current.overview),
@@ -359,7 +370,7 @@ export default function MapView(props: Props) {
     let dirty = true
     const refreshContext = () => {
       pending = undefined
-      if (disposed || latest.current.overview || view.getZoom() < 14) return
+      if (disposed || local || latest.current.overview || view.getZoom() < 14) return
       const currentRoute = latest.current.route
       if (currentRoute !== lastRoute) {
         lastRoute = currentRoute
@@ -399,7 +410,7 @@ export default function MapView(props: Props) {
       arrow.current = null
       view.remove()
     }
-  }, [online, night])
+  }, [local, night])
   useEffect(() => {
     if (!map || map !== current.current) return
     const source = map.getSource('slowdown') as { setData?: (data: unknown) => void } | undefined
@@ -419,11 +430,13 @@ export default function MapView(props: Props) {
     setFollow(true)
     if (overview) {
       fitTrip(map, bounds)
-      const pins = [route.points[0], route.points.at(-1)!].map((point, i) => {
+      const stops = route.following?.map(leg => leg.origin) ?? []
+      const pins = [route.points[0], ...stops, route.points.at(-1)!].map((point, i) => {
+        const end = i === stops.length + 1
         const pin = document.createElement('div')
-        pin.className = 'map-endpoint ' + (i ? 'map-end' : 'map-start')
-        pin.textContent = i ? 'B' : 'A'
-        pin.title = i ? route.destination.name : route.origin.name
+        pin.className = 'map-endpoint ' + (end ? 'map-end' : i ? 'map-stop' : 'map-start')
+        pin.textContent = end ? 'B' : i ? String(i) : 'A'
+        pin.title = end ? route.destination.name : i ? stops[i-1].name : route.origin.name
         pin.setAttribute('aria-label', pin.textContent + ' · ' + pin.title)
         return new Marker({ element: pin }).setLngLat(coords(point)).addTo(map)
       })
@@ -530,7 +543,7 @@ export default function MapView(props: Props) {
     map.setTransformConstrain(malaysiaCamera(map.cameraForBounds(bounds, options)))
     map.fitBounds(bounds, options)
   }
-  const fallback = failed || !online
+  const fallback = failed || (local && !covered)
   return (
     <div
       className={
@@ -545,6 +558,7 @@ export default function MapView(props: Props) {
       {overview && (fallback || !map) && <RouteOutline route={route} routes={routes} bounds={bounds} />}
       {!overview && (fallback || !map) && <Sketch {...props} position={position} />}
       {fallback && <span className="map-failed">Route only</span>}
+      {local && covered && <span className="map-failed">Offline map</span>}
       {!full && (
         <button className="enlarge" aria-label="Expand map" onClick={props.expand}>
           <Expand size={16} />

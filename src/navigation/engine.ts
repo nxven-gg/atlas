@@ -6,7 +6,19 @@ import { calculateRoute } from './providers'
 import { observeSlowdown, type Slowdown } from './slowdown'
 import { displayProgress, routeCourse, travelFix } from './motion'
 
+export type TripRecord = {
+  started: number
+  seconds: number
+  meters: number
+  delay: number
+  toll?: number
+  from: string
+  to: string
+  completed: boolean
+}
+
 export type NavigationOptions = {
+  onTrip?: (record: TripRecord) => void
   preferences: RoutePreferences
   highAccuracy: boolean
   onCue: (event: VoiceEvent, instruction: string) => void
@@ -114,10 +126,35 @@ export class Navigator {
   private attempts = 0
   private lastRecalculation = -Infinity
   private firstFix = true
+  private journey?: { started: number; from: string; meters: number; last: number; toll?: number }
+
+  private finishJourney(completed: boolean) {
+    const journey = this.journey
+    const state = this.state
+    this.journey = undefined
+    if (!state || !journey || journey.meters < 1) return
+    this.options.onTrip?.({
+      started: journey.started, from: journey.from,
+      seconds: Math.max(1, Math.round((Date.now() - journey.started) / 1000)),
+      meters: journey.meters, delay: state.timeLost, toll: journey.toll,
+      to: state.route.following?.at(-1)?.destination.name ?? state.route.destination.name,
+      completed,
+    })
+  }
   private cues = new Set<string>()
 
   constructor(options: NavigationOptions) {
     this.options = options
+  }
+
+  continueTrip = () => {
+    if (this.state?.mode !== 'arrived') return
+    const [next, ...following] = this.state.route.following ?? []
+    if (!next) return
+    const timeLost = this.state.timeLost
+    if (this.journey) this.journey.last = 0
+    this.setState({ ...preview({ ...next, following }), timeLost })
+    this.start()
   }
 
   subscribe = (listener: () => void) => {
@@ -162,11 +199,13 @@ export class Navigator {
   }
 
   preview = (route: Route) => {
+    this.finishJourney(false)
     this.dispose()
     this.setState(preview(route))
   }
 
   stop = () => {
+    this.finishJourney(false)
     this.dispose()
     this.setState(null)
   }
@@ -318,13 +357,22 @@ export class Navigator {
     const atTurn = heading !== undefined && route.maneuvers.some(step =>
       step.event !== 'arrived' && Math.abs(step.at - match.progress) < 3 &&
       Math.cos((heading - routeCourse(route, step.at + 7)) * Math.PI / 180) < 0.35)
+    // Catch a missed fork while the through road still runs beside the ramp.
+    const decision = route.maneuvers.find(step => step.at >= progress - 55 && step.at <= match.progress &&
+      (step.fork || step.event === 'exit-highway' || step.event === 'enter-highway'))
+    const missedSplit = decision && !this.firstFix && heading != null && fix.accuracy <= 8 &&
+      (fix.speed ?? 0) > 8 && match.progress - decision.at < 65 &&
+      match.offset > Math.max(7, fix.accuracy * 1.5) && this.state.fix &&
+      match.offset > matchPosition(route, this.state.fix, progress).offset + 1.5 &&
+      Math.cos((heading - routeCourse(route, decision.at - 8)) * Math.PI / 180) > 0.985 &&
+      Math.cos((heading - routeCourse(route, match.progress + 5)) * Math.PI / 180) < 0.955
     const diverging =
       !this.firstFix &&
       heading !== undefined &&
       (fix.speed ?? 0) > 4 &&
       match.offset > Math.max(10, fix.accuracy * 1.45) &&
       (match.alignment < 0.35 || atTurn)
-    if (reversing || diverging || match.offset > offThreshold) {
+    if (missedSplit || reversing || diverging || match.offset > offThreshold) {
       this.misses++
       const previousFix = this.state.fix
       const delta = previousFix ? (fix.timestamp - previousFix.timestamp) / 1000 : 0
@@ -337,7 +385,7 @@ export class Navigator {
         offRoute: true,
         error: this.state.offRoute && this.state.gps === 'tracking' ? this.state.error : null,
       })
-      if (!rerouting) this.scheduleRetry(missedTurn || this.misses >= 2 || match.offset > 85 ? 0 : 1000)
+      if (!rerouting) this.scheduleRetry(missedSplit || missedTurn || this.misses >= 2 || match.offset > 85 ? 0 : 600)
       return
     }
     this.cancelRouteRequest()
@@ -411,11 +459,12 @@ export class Navigator {
       )
       if (request.signal.aborted) return
       this.request = undefined
+      if (this.journey) this.journey.last = 0
       this.cues.clear()
       this.firstFix = true
       this.misses = 0
       this.update({
-        route,
+        route: { ...route, following: this.state.route.following },
         slowdown: undefined,
         progress: 0,
         offRoute: false,
@@ -434,9 +483,19 @@ export class Navigator {
   private advance(progress: number, fields: Partial<State>) {
     if (!this.state) return
     const { route } = this.state
+    if (this.options.onTrip) {
+      const parts = [route, ...(route.following ?? [])]
+      this.journey ??= {
+        started: Date.now(), meters: 0, last: progress, from: route.origin.name,
+        toll: parts.every(part => part.toll) ? parts.reduce((sum, part) => sum + part.toll!.estimatedRM, 0) : undefined,
+      }
+      this.journey.meters += Math.max(0, progress - this.journey.last)
+      this.journey.last = Math.max(progress, this.journey.last)
+    } else this.journey = undefined
     if (progress >= route.meters) {
       this.dispose()
       this.update({ ...fields, progress: route.meters, mode: 'arrived', gps: 'idle', rerouting: false })
+      if (!route.following?.length) this.finishJourney(true)
       this.options.onCue('arrived', route.maneuvers[route.maneuvers.length - 1].instruction)
       return
     }

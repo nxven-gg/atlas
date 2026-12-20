@@ -200,6 +200,7 @@ export function parseTrip(data: unknown, origin: Place, destination: Place): Rou
     at: meters,
     instruction: arrival.instruction || 'You have reached your destination.',
     event: 'arrived',
+    side: arrival.type === 5 ? 'right' : arrival.type === 6 ? 'left' : undefined,
     road: destination.name,
   })
   const seconds = trip.summary.time

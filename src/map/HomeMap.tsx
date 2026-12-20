@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Map as MapLibre, Marker, MercatorCoordinate, type MapMouseEvent } from 'maplibre-gl'
 import { Info, MapPinned } from 'lucide-react'
 import type { Place, Point } from '../types'
+import { offlineStyle, followOfflineMap } from './offline'
 import { baseMap, coords } from './base'
 import { addPlaces, malaysiaCamera, showCoverage } from './places'
 import { addShopLayer } from './localShops'
@@ -72,7 +73,7 @@ function choosePlace(event: MapMouseEvent, map: MapLibre): Place {
         source: label.source === 'my-businesses' ? 'Overture' : undefined,
       }
   }
-  const street = hits.find((feature) => feature.sourceLayer === 'transportation_name')
+  const street = hits.find((feature) => feature.sourceLayer === 'transportation_name' || feature.layer.id === 'streets')
   return { lat, lon, name: street?.properties.name || 'Dropped pin', detail: here, source: 'Pin' }
 }
 
@@ -83,8 +84,12 @@ export default function HomeMap(props: Props) {
   const element = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre>()
   const [failed, setFailed] = useState(false)
+  const [coverage, covered] = useState(false)
   const [outside, setOutside] = useState(false)
   const [attempt, retry] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
+  const local = !online || unavailable
+  useEffect(() => setUnavailable(false), [online, attempt])
   const lastZoom = useRef(zoomDelta)
   const current = useRef<MapLibre | null>(null)
   const remembered = useRef<{ center: Point; zoom: number } | undefined>(undefined)
@@ -94,7 +99,7 @@ export default function HomeMap(props: Props) {
   useEffect(() => {
     setFailed(false)
     setOutside(false)
-    if (!online) return
+    covered(false)
     const host = element.current!
     const gps = latest.current.position
     const fix = gps && inMalaysia(gps) ? gps : undefined
@@ -103,12 +108,13 @@ export default function HomeMap(props: Props) {
     let disposed = false
     function fallback() {
       if (disposed) return
-      setFailed(true)
+      if (local) setFailed(true)
+      else setUnavailable(true)
     }
     try {
       view = new MapLibre({
         container: host,
-        ...baseMap(night, true),
+        ...(!local ? baseMap(night, true) : { style: offlineStyle(night) }),
         canvasContextAttributes: { antialias: devicePixelRatio < 2 },
         center: coords(start),
         zoom: remembered.current?.zoom ?? (fix ? 15.6 : 14.45),
@@ -157,9 +163,11 @@ export default function HomeMap(props: Props) {
     view.once('load', () => {
       if (disposed) return
       clearTimeout(timeout)
-      addPlaces(view, night)
-      addShopLayer(view, night)
-      showCoverage(view, night)
+      if (!local) {
+        addPlaces(view, night)
+        addShopLayer(view, night)
+        showCoverage(view, night)
+      } else followOfflineMap(view, roads => covered(roads.length > 0))
       reportCenter()
       view.on('moveend', reportCenter)
       view.on('click', (event) => {
@@ -188,7 +196,7 @@ export default function HomeMap(props: Props) {
       setMap(undefined)
       view.remove()
     }
-  }, [online, night, attempt])
+  }, [local, night, attempt])
 
   useEffect(() => {
     if (!map || map !== current.current) return
@@ -239,7 +247,7 @@ export default function HomeMap(props: Props) {
           <MapPinned size={18} /> Choose a location in Malaysia.
         </div>
       )}
-      {(failed || !online) && (
+      {(failed || (local && !coverage)) && (
         <div className="home-unavailable" role="status">
           <MapPinned />
           {online ? (
@@ -250,10 +258,11 @@ export default function HomeMap(props: Props) {
               </button>
             </>
           ) : (
-            'Connect to load the map.'
+            'Offline · No downloaded roads here'
           )}
         </div>
       )}
+      {local && coverage && <span className="map-failed">Offline map</span>}
       <button className="credits" aria-label="Map credits" onClick={credits}>
         <Info size={12} /> © OpenStreetMap · Overture
       </button>

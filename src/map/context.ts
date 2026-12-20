@@ -83,3 +83,15 @@ export function enrich(route: Route, map: MapLibre, at: Point): Route {
   if (!seen.size) return route
   return { ...route, roads, segments: [...(route.segments || []), ...segments] }
 }
+
+export function offlineContext(route: Route, roads: Road[], here: Point): Route {
+  const branches: Road[] = []
+  const sections = [...(route.segments ?? [])]
+  for (const road of roads) {
+    if (!nearby(road.points, here)) continue
+    const span = onRoute(route, road.points)
+    if (!span) branches.push(road)
+    else if (road.bridge || road.tunnel) sections.push({ ...span, bridge: road.bridge, tunnel: road.tunnel })
+  }
+  return { ...route, roads: branches, segments: sections }
+}

@@ -3,6 +3,9 @@ import { ChevronLeft, X } from 'lucide-react'
 
 export type Screen =
   | 'Settings'
+  | 'Trip history'
+  | 'Offline maps'
+  | 'Highway services'
   | 'Voice studio'
   | 'Themes'
   | 'Vehicle'

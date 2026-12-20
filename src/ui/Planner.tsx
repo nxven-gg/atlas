@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowRight,
@@ -19,9 +19,9 @@ import { addressQuery, matchAddress } from '../navigation/addresses'
 import { rankResults, shopWords } from '../navigation/shops'
 import { expandMapsLink, parseSharedInput, parseShareParams } from '../navigation/googlePlaces'
 import { distance } from '../navigation/geo'
+import { planJourney } from '../navigation/itinerary'
 import { GoogleSearch } from './GoogleSearch'
 import {
-  calculateRoutes,
   googleMapsSearchUrl,
   locate,
   searchPlaces,
@@ -30,8 +30,8 @@ import {
 import { formatDistance, type Settings } from '../storage'
 import { SavedButton } from './Saved'
 
-type Field = 'From' | 'To'
-export type Plan = { From?: Place; To?: Place; field?: Field; pinName?: string; query?: string; message?: string; bias?: Point }
+type Field = 'From' | 'To' | 'Stop'
+export type Plan = { stops?: Place[]; From?: Place; To?: Place; field?: Field; pinName?: string; query?: string; message?: string; bias?: Point }
 
 export function sharedPlan(params: URLSearchParams): Plan | undefined {
   try {
@@ -99,8 +99,11 @@ export function Planner({
     initial.From ?? (!saveAs && fresh && initial.field !== 'From' ? currentLocation(fresh) : undefined),
   )
   const [destination, setDest] = useState(initial.To)
+  const [stops, setStops] = useState(initial.stops ?? [])
+  const [adding, setAdding] = useState(initial.field === 'Stop')
   const [field, setField] = useState<Field>(initial.field ?? (initial.To && !origin ? 'From' : 'To'))
   const [drafts, setDrafts] = useState({
+    Stop: '',
     From: initial.field === 'From' && initial.query ? initial.query : '',
     To: initial.field !== 'From' && initial.query ? initial.query : '',
   })
@@ -163,6 +166,12 @@ export function Planner({
       return
     }
     setQuery('', target)
+    if (target === 'Stop') {
+      setStops(current => [...current, place])
+      setAdding(false)
+      setField('To')
+      return
+    }
     if (target === 'From') {
       setOrigin(place)
       if (!destination) inputs.current.To?.focus()
@@ -260,7 +269,7 @@ export function Planner({
     cancel()
     setField(which)
     if (which === 'To') setDest(undefined)
-    else setOrigin(undefined)
+    else if (which === 'From') setOrigin(undefined)
     setQuery(value, which)
     const trimmed = value.trim()
     if (/https?:\/\/|^geo:|[\r\n]/i.test(trimmed)) {
@@ -304,12 +313,12 @@ export function Planner({
         setBusy('Finding all routes…')
       }
       if (!from || !destination) return
-      const options = await calculateRoutes(from, destination, settings.preferences, signal)
+      const options = await planJourney(from, stops, destination, settings.preferences, signal)
       if (!signal.aborted) onRoute(options)
     })
   }
-  const fields: Field[] = saveAs ? ['To'] : ['From', 'To']
-  const showList = !query && !busy && !(origin && destination)
+  const fields: Field[] = saveAs ? ['To'] : adding ? ['From', 'Stop', 'To'] : ['From', 'To']
+  const showList = !query && !busy && (adding || !(origin && destination))
   const favourites = [settings.home, settings.work, ...settings.saved].filter(
     (place): place is Place => !!place,
   )
@@ -346,66 +355,81 @@ export function Planner({
             e.preventDefault()
             if (useGoogle) setGoogleQuery(query.trim())
             else if (query && (!busy || busy === 'Finding places…')) find(query, true)
-            else if (!busy && origin && destination) plan()
+            else if (!busy && !adding && origin && destination) plan()
           }}
         >
           {fields.map((which) => {
-            const value = which === 'From' ? origin : destination
+            const value = which === 'From' ? origin : which === 'To' ? destination : undefined
             return (
-              <div className={'place ' + (field === which ? 'active' : '')} key={which}>
-                {saveAs ? <MapPin size={18} /> : <span className="from-to">{which}</span>}
-                <input
-                  aria-label={which}
-                  ref={(el) => {
-                    inputs.current[which] = el
-                  }}
-                  data-current-input={which === field && !value ? 'yes' : undefined}
-                  autoComplete="off"
-                  enterKeyHint="search"
-                  placeholder={
-                    saveAs
-                      ? 'Search a place or address'
-                      : which === 'To'
-                        ? 'House no., street, postcode or shop'
-                        : 'Starting point'
-                  }
-                  value={value?.name ?? drafts[which]}
-                  onFocus={() => focus(which)}
-                  onPaste={(event) => {
-                    // Single-line inputs normally strip the breaks between a name, address and URL.
-                    const clip = event.clipboardData.getData('text/plain')
-                    if (/[\r\n]/.test(clip)) {
-                      event.preventDefault()
-                      edit(which, clip)
-                    }
-                  }}
-                  onChange={(e) => edit(which, e.target.value)}
-                />
-                {value ? (
-                  <button
-                    type="button"
-                    aria-label={'Clear ' + which}
-                    className="bare"
-                    onClick={() => {
-                      edit(which, '')
-                      inputs.current[which]?.focus()
+              <Fragment key={which}>
+                <div className={'place ' + (field === which ? 'active' : '')}>
+                  {saveAs ? <MapPin size={18} /> : <span className="from-to">{which}</span>}
+                  <input
+                    aria-label={which}
+                    ref={(el) => {
+                      inputs.current[which] = el
                     }}
-                  >
-                    <X size={17} />
-                  </button>
-                ) : (
-                  field === which && (
+                    data-current-input={which === field && !value ? 'yes' : undefined}
+                    autoComplete="off"
+                    enterKeyHint="search"
+                    placeholder={
+                      saveAs
+                        ? 'Search a place or address'
+                        : which === 'Stop' ? 'Search for a stop'
+                        : which === 'To'
+                          ? 'House no., street, postcode or shop'
+                          : 'Starting point'
+                    }
+                    value={value?.name ?? drafts[which]}
+                    onFocus={() => focus(which)}
+                    onPaste={(event) => {
+                      // Single-line inputs normally strip the breaks between a name, address and URL.
+                      const clip = event.clipboardData.getData('text/plain')
+                      if (/[\r\n]/.test(clip)) {
+                        event.preventDefault()
+                        edit(which, clip)
+                      }
+                    }}
+                    onChange={(e) => edit(which, e.target.value)}
+                  />
+                  {value ? (
                     <button
-                      type="submit"
-                      aria-label="Search places"
-                      disabled={(!!busy && busy !== 'Finding places…') || query.trim().length < 2}
+                      type="button"
+                      aria-label={'Clear ' + which}
                       className="bare"
+                      onClick={() => {
+                        edit(which, '')
+                        inputs.current[which]?.focus()
+                      }}
                     >
-                      <Search size={20} />
+                      <X size={17} />
                     </button>
-                  )
-                )}
-              </div>
+                  ) : (
+                    field === which && (
+                      <button
+                        type="submit"
+                        aria-label="Search places"
+                        disabled={(!!busy && busy !== 'Finding places…') || query.trim().length < 2}
+                        className="bare"
+                      >
+                        <Search size={20} />
+                      </button>
+                    )
+                  )}
+                </div>
+                {which === 'From' && stops.map((stop, i) => (
+                  <div key={i} className="stop-row">
+                    <b>Stop {i + 1}</b><span>{stop.name}</span>
+                    {i > 0 && <button type="button" disabled={!!busy} onClick={() => {
+                      const list = [...stops]
+                      list.splice(i - 1, 0, ...list.splice(i, 1))
+                      setStops(list)
+                    }} aria-label={'Move stop ' + (i+1) + ' up'}>↑</button>}
+                    <button type="button" disabled={!!busy} onClick={() => setStops(stops.filter((_, j) => i !== j))}
+                      aria-label={'Remove stop ' + (i+1)}><X size={17} /></button>
+                  </div>
+                ))}
+              </Fragment>
             )
           })}
         </form>
@@ -416,6 +440,7 @@ export function Planner({
             disabled={!origin || !destination || !!busy}
             onClick={() => {
               if (!origin || !destination) return
+              setStops([...stops].reverse())
               setOrigin(destination)
               setDest(
                 origin.device
@@ -433,6 +458,15 @@ export function Planner({
           </button>
         )}
       </div>
+      {!saveAs && <div className="stop-list">
+        {(destination || adding) && <button className="link" disabled={!!busy} onClick={() => {
+          cancel()
+          setAdding(!adding)
+          setField(adding ? 'To' : 'Stop')
+          setQuery('', 'Stop')
+          if (!adding) requestAnimationFrame(() => inputs.current.Stop?.focus())
+        }}>{adding ? 'Cancel stop' : '+ Add stop'}</button>}
+      </div>}
       {canSearch && (
         <div className="search-sources">
           {settings.googleApiKey && !saveAs && (
@@ -471,12 +505,12 @@ export function Planner({
         </button>
       )}
       {here && fix && !saveAs && <p className="muted">GPS accuracy ±{Math.round(fix.accuracy)} m</p>}
-      {origin && destination && (
+      {origin && destination && !adding && (
         <button className="primary wide" disabled={!!busy} onClick={() => plan()}>
           Show routes &amp; tolls <ArrowRight size={19} />
         </button>
       )}
-      {destination && !saveAs && (
+      {destination && !adding && !saveAs && (
         <div className="chosen-stop">
           <MapPin size={18} />
           <span>
@@ -513,6 +547,7 @@ export function Planner({
           disabled={!!busy && !query}
           onClick={() =>
             onPick({
+              stops,
               From: origin,
               To: destination,
               field,
@@ -522,7 +557,7 @@ export function Planner({
           }
         >
           <MapPinned />
-          {query ? 'Drop a pin for this place' : 'Choose ' + (field === 'To' ? 'destination' : 'start') + ' on map'}
+          {query ? 'Drop a pin for this place' : 'Choose ' + (field === 'To' ? 'destination' : field === 'Stop' ? 'stop' : 'start') + ' on map'}
         </button>
       )}
       {showList && favourites.length > 0 && (

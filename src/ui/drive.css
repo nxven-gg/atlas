@@ -296,3 +296,60 @@
   .drive.driving:has(.mini:not(.map-silent)) .street { bottom: calc(var(--bottom) + 55px); font-size: 11px; padding: 5px 10px }
   .drive .alert { top: var(--top); max-width: 34% }
 }
+
+.drive .mapped-fork { width: clamp(76px, 25vw, 104px) }
+.drive .speed.excessive { color: #fff; background: #a31c34; box-shadow: 0 0 0 3px #ff6473 }
+.drive .speed.excessive span { color: white }
+.drive .speed.excessive small {
+  position: absolute;
+  bottom: -7px;
+  white-space: nowrap;
+  font: 750 11px/1.2 Inter;
+  padding: 3px 7px;
+  border-radius: 10px;
+  background: #a31c34;
+}
+.stop-list .link, .stop-row button { min-height: 40px; padding: 4px 12px; font-weight: 700 }
+.stop-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line) }
+.stop-row b, .stop-count { color: var(--accent); white-space: nowrap }
+.stop-row span { flex: 1; font-size: 14px; overflow-wrap: anywhere }
+.history-row { display: grid; gap: 5px; padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.history-row small { color: var(--sub) }
+.drive.dashboard {
+  background: radial-gradient(ellipse at center, #132b48, #041020 74%);
+  color: white;
+}
+.dashboard .shade { display: none }
+.drive.dashboard .next { width: min(94%, 520px); top: max(15%, 76px); left: 50%; transform: translateX(-50%) }
+.drive.dashboard .instruction { padding: 14px }
+.drive.dashboard .instruction-text { font-size: clamp(15px, 2.2dvh, 22px) }
+.drive.dashboard .cue-head .numbers { font-size: clamp(30px, 8vw, 46px) }
+.drive.dashboard .cue-head b { font-size: clamp(14px, 4vw, 21px) }
+.drive.dashboard .speed {
+  left: 50%; top: 53%; bottom: auto; transform: translate(-50%, -50%);
+  width: min(42vw, 24dvh, 205px); background-color: #0a1b31; color: white;
+}
+.drive.dashboard .speed.excessive { background-color: #a31c34 }
+.drive.dashboard .speed b { font-size: clamp(36px, 8dvh, 76px) }
+.drive.dashboard .speed span { font-size: 16px; color: white }
+.drive.dashboard .street { left: 50%; bottom: 25%; max-width: 80%; font-size: 17px }
+.exit-hud {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 15%;
+  border-radius: 30px; min-height: 46px; padding: 10px 20px; font-weight: 700;
+}
+@media (orientation:landscape) {
+  .drive.dashboard .next { width: 47%; top: 29%; left: 5%; transform: none }
+  .drive.dashboard .speed { left: 75%; top: 45%; width: min(29dvh, 190px) }
+  .drive.dashboard .street { display: none }
+  .drive.dashboard .exit-hud { left: 76%; bottom: 19% }
+}
+@media (max-height:620px) and (orientation:landscape) {
+  .drive .mapped-fork { width: 60px }
+  .drive .modes button { height: 36px }
+  .drive.dashboard .next { top: 22% }
+  .drive.dashboard .cue-head .numbers { font-size: 25px }
+  .drive.dashboard .cue-head b { font-size: 15px }
+}
+
+.drive .map-stop { background: #125dec; color: white }
+.drive .home-map .map-failed { left: 14px; top: calc(var(--top) + 52px); pointer-events: none }

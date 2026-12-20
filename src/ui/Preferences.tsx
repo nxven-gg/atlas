@@ -355,7 +355,11 @@ export function Preferences({ settings: s, update, open, screen, nav }: Props) {
           <ChevronRight />
         </button>
       ))}
+      <button className="row" onClick={() => open('Offline maps')}><Download /><span>Offline maps</span><ChevronRight /></button>
+      <button className="row" onClick={() => open('Trip history')}><Clock3 /><span>Trip history</span><ChevronRight /></button>
+      <Toggle label="Save trip history on this device" on={s.keepHistory} change={keepHistory => update({ keepHistory })} />
       <h3>Guidance</h3>
+      <Toggle label="Speed warnings" on={s.speedWarnings} change={speedWarnings => update({ speedWarnings })} />
       <label className="row setting">
         Voice preset
         <select value={s.voiceId} onChange={(e) => update({ voiceId: e.target.value })}>

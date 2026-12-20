@@ -1,0 +1,18 @@
+ATLAS Malaysia road maps and highway services
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+The road files, area directory and services database in this directory are
+available under the Open Database License (ODbL) 1.0.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Derived from the Geofabrik Malaysia, Singapore and Brunei extract, 19 December 2026.
+https://download.geofabrik.de/asia/malaysia-singapore-brunei.html
+
+Run the following from the ATLAS repository with Python, osmium and shapely.
+python tools/build-roads.py malaysia-singapore-brunei-261219.osm.pbf
+
+The builder filters by the app's Malaysia boundary, groups roads in 0.1 degree
+cells, rounds coordinates to 5 decimals and stores integer coordinate deltas.
+It also extracts place names, fuel stations, rest areas and toll facilities.
+Downloaded data is a snapshot. Road access, names and facilities can change.

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Download, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { database, duration, formatDistance, type Settings } from '../storage'
+import { legs, journeyOverview } from '../navigation/itinerary'
 import { assertDomesticRoute } from '../navigation/domestic'
 import type { Route } from '../types'
 
@@ -8,7 +9,7 @@ type Record = { id: string; route: Route; saved: number }
 const prefix = 'drive-v1:'
 function routeKey(route: Route) {
   let hash = 2166136261
-  for (const point of route.points) {
+  for (const leg of legs(route)) for (const point of leg.points) {
     hash = Math.imul(hash ^ Math.round(point.lat * 1e6), 16777619)
     hash = Math.imul(hash ^ Math.round(point.lon * 1e6), 16777619)
   }
@@ -56,13 +57,18 @@ export function SaveRoute({ route }: { route: Route }) {
     setBusy(true)
     try {
       // Never store search provider metadata or downloaded map tiles.
-      const { roads, ...trip } = route
-      // Persist Valhalla's road access points, not the Google widget's coordinates.
-      const { origin, destination } = trip
-      const from = origin.googlePlaceId ? trip.points[0] : origin
-      const to = destination.googlePlaceId ? trip.points.at(-1)! : destination
-      trip.origin = { lat: from.lat, lon: from.lon, name: origin.name, device: origin.device }
-      trip.destination = { lat: to.lat, lon: to.lon, name: destination.name }
+      const [trip, ...following] = legs(route).map(cleanRoute)
+      if (following.length) trip.following = following
+      function cleanRoute(part: Route): Route {
+        const { roads, following, ...trip } = part
+        // Persist Valhalla's road access points, not the Google widget's coordinates.
+        const { origin, destination } = trip
+        const from = origin.googlePlaceId ? trip.points[0] : origin
+        const to = destination.googlePlaceId ? trip.points.at(-1)! : destination
+        trip.origin = { lat: from.lat, lon: from.lon, name: origin.name, device: origin.device }
+        trip.destination = { lat: to.lat, lon: to.lon, name: destination.name }
+        return trip
+      }
       await change(id, trip)
       setSaved(id)
       if (!navigator.serviceWorker?.controller) {
@@ -94,7 +100,7 @@ export function OfflineRoutes({ open, unit }: { open: (route: Route) => void; un
   }, [])
   function resume({ route }: Record) {
     try {
-      assertDomesticRoute(route)
+      legs(route).forEach(assertDomesticRoute)
       open(route)
     } catch { setError('Cannot open this saved route. Plan it again online.') }
   }
@@ -110,24 +116,27 @@ export function OfflineRoutes({ open, unit }: { open: (route: Route) => void; un
       <h3>Offline routes</h3>
       {error && <p role="alert" className="warning">{error}</p>}
       <p className="muted">{records.length
-        ? 'GPS and turn guidance work offline. Reconnect for map tiles and new routes.'
+        ? 'GPS and turn guidance work offline. Download regional maps in Settings.'
         : 'Choose Save offline when previewing a route to keep it here.'}</p>
-      {records.map(({ id, route, saved }) =>
-        <div key={id} className="place-result">
-          <button className="row" onClick={() => resume({ id, route, saved })}>
-            <RouteIcon/>
-            <span>{route.destination.name}
-              <small>From {route.origin.name} · {formatDistance(route.meters, unit)} · {duration(route.seconds)}</small>
-              <small>{new Date(saved).toLocaleDateString('en-GB')}{route.via ? ' · via ' + route.via : ''}</small>
-            </span>
-          </button>
-          {remove === id
-            ? <><button className="link" onClick={() => setRemove('')}>Cancel</button>
-              <button className="warning" onClick={() => void discard(id)}>Delete</button></>
-            : <button className="bare" aria-label={'Remove offline route to '+route.destination.name}
-                onClick={() => setRemove(id)}><Trash2 size={19}/></button>}
-        </div>
-      )}
+      {records.map(({ id, route: original, saved }) => {
+        const route = journeyOverview(original)
+        return (
+          <div key={id} className="place-result">
+            <button className="row" onClick={() => resume({ id, route: original, saved })}>
+              <RouteIcon/>
+              <span>{route.destination.name}
+                <small>From {route.origin.name} · {formatDistance(route.meters, unit)} · {duration(route.seconds)}</small>
+                <small>{new Date(saved).toLocaleDateString('en-GB')}{route.via ? ' · via ' + route.via : ''}</small>
+              </span>
+            </button>
+            {remove === id
+              ? <><button className="link" onClick={() => setRemove('')}>Cancel</button>
+                <button className="warning" onClick={() => void discard(id)}>Delete</button></>
+              : <button className="bare" aria-label={'Remove offline route to '+route.destination.name}
+                  onClick={() => setRemove(id)}><Trash2 size={19}/></button>}
+          </div>
+        )
+      })}
     </>
   )
 }

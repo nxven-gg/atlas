@@ -69,6 +69,7 @@ export type RouteToll = {
   highways: string[]
 }
 export type Route = {
+  following?: Route[]
   points: Point[]
   distances: number[]
   times?: number[]

@@ -496,7 +496,7 @@ export function makeRoads(root: T.Group, route: Route, path: RoadPath, anchor: n
     if (a.bridge && nextPost && a.y > 1)
       posts.add(theme.rail, ...offset(a, 0, -a.y / 2 - 0.55), a.half, 0.7 + a.y, 1.4, -a.angle)
     if (b.at <= 0 || a.at >= route.meters) continue
-    const nearTurn = turnZones.some((step) => a.at >= step.at - 38 && a.at <= step.at + 8)
+    const nearTurn = turnZones.some((step) => a.at >= step.at - 100 && a.at <= step.at + 8)
     for (const [surface, w, t] of [
       [ribbon, 1.62, 0.034],
       [glow, nearTurn ? 2.15 : 1.72, 0.021],

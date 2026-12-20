@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PbfWriter } from 'pbf'
 import type { Route, VoiceEvent } from '../types'
+import { arrivalSide } from './arrival'
 import { assertDomesticRoute } from './domestic'
 import { guidance, Navigator } from './engine'
 import { bearing, cumulativeDistances, distance, matchPosition, remainingSeconds, sampleRoute } from './geo'
@@ -299,6 +300,18 @@ describe('routing and search', () => {
   })
 })
 
+describe('destination side', () => {
+  it('detects clear lateral offsets and ignores ambiguous pins', () => {
+    const pin = (lon: number, lat = 0) => arrivalSide({ ...liveRoute,
+      destination: { ...end, lat: points[1].lat + lat, lon: points[1].lon + lon } })
+    expect(pin(-0.00012)).toBe('left')
+    expect(pin(0.00015)).toBe('right')
+    expect(pin(0.00002)).toBeUndefined()
+    expect(pin(0.00008, 0.0003)).toBeUndefined()
+    expect(pin(0.001)).toBeUndefined()
+  })
+})
+
 describe('navigation sessions', () => {
   function session() {
     const events: VoiceEvent[] = []
@@ -561,6 +574,29 @@ describe('navigation sessions', () => {
     engine.stop()
     await Promise.resolve()
     expect(engine.snapshot()).toBeNull()
+  })
+
+  it('immediately reroutes past a shallow exit before hitting the usual 17 m threshold', () => {
+    const calculate = vi.spyOn(routing, 'calculateRoute').mockImplementation(() => new Promise(() => {}))
+    const { engine, atPosition } = session()
+    const split = { ...start, lat: start.lat + 0.0006 }
+    const end = { ...split, lat: split.lat + 0.002, lon: split.lon + 0.001 }
+    const points = [start, split, end]
+    const distances = cumulativeDistances(points)
+    engine.preview({ ...liveRoute, points, distances, meters: distances[2], destination: end,
+      maneuvers: [
+        { at: distances[1], event: 'exit-highway', instruction: 'Exit right.', side: 'right' },
+        { at: distances[2], event: 'arrived', instruction: 'Arrived.' },
+      ] })
+    engine.start()
+    atPosition(split.lat - 0.00012, start.lon, 4, 0, 1, 20)
+    atPosition(split.lat + 0.00006, start.lon, 4, 0, 900, 20)
+    expect(calculate).not.toHaveBeenCalled()
+    atPosition(split.lat + 0.00024, start.lon, 4, 0, 900, 20)
+    expect(engine.snapshot()?.rerouting).toBe(true)
+    expect(calculate).toHaveBeenCalledTimes(1)
+    engine.stop()
+    calculate.mockRestore()
   })
 
   it('moves onto the correct outgoing arm even with a delayed heading', () => {

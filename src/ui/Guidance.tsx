@@ -1,3 +1,7 @@
+import { useEffect, useRef } from 'react'
+import { guidance } from '../voice'
+import { Junction } from './Junction'
+import { arrivalSide } from '../navigation/arrival'
 import {
   Flag,
   Timer,
@@ -8,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { delayTime } from '../navigation/slowdown'
+import { journeyOverview } from '../navigation/itinerary'
 import { splitPreview } from '../navigation/preview'
 import { useProgress } from '../navigation/useProgress'
 import type { Maneuver } from '../types'
@@ -110,7 +115,8 @@ export function Instruction({
   const arrived = nav.mode === 'arrived'
   const imminent = !arrived && next.event !== 'straight' && next.event !== 'arrived' && remaining <= 135
   const split = !arrived && !nav.waitingForStart ? splitPreview(next, remaining) : undefined
-  const label = split?.label || action(next)
+  const side = next.event === 'arrived' && remaining <= 200 ? arrivalSide(nav.route) : undefined
+  const label = side ? 'On your ' + side : split?.label || action(next)
   const road = next.road || (next.roundabout === 'enter' ? afterNext?.road : undefined)
   const description = split && next.exit
     ? ['Exit ' + next.exit, road].filter(Boolean).join(' · ')
@@ -148,15 +154,17 @@ export function Instruction({
   return (
     <>
       <button className={'instruction glass' + (imminent ? ' imminent' : '')}
-        onClick={details} aria-label={'Route details. ' + formatDistance(remaining, unit) + '. ' + next.instruction +
+        onClick={details} aria-label={'Route details. ' + formatDistance(remaining, unit) + '. ' + next.instruction + (side ? ' On your ' + side + '.' : '') +
           (nav.nextSignal != null ? ' Traffic lights ahead.' : '')}>
-        {split ? <SplitDiagram side={split.side} /> : <div className="turn-tile"><Turn step={next} /></div>}
+        {split ? <Junction route={nav.route} at={next.at} remaining={remaining} online={online}>
+          <SplitDiagram side={split.side} />
+        </Junction> : <div className="turn-tile"><Turn step={next} /></div>}
         <div className="cue-copy">
           <div className="cue-head">
             <div className="numbers">
               {arrived ? 'Arrived' : <>{number} <span>{suffix}</span></>}
             </div>
-            {!arrived && label && <b>{label}</b>}
+            {(!arrived || side) && label && <b>{label}</b>}
           </div>
           <div className="instruction-text" hidden={!road && description.replace(/\.$/, '') === label}>
             {arrived ? nav.route.destination.name : description}
@@ -195,14 +203,28 @@ export function Speed({
   speed,
   unit,
   limit,
+  warn,
 }: {
   speed: number | null
   unit: Settings['speedUnit']
   limit?: number
+  warn: boolean
 }) {
   const value = speed == null ? '–' : Math.round(speed * (unit === 'km/h' ? 3.6 : 2.23694))
+  const over = !!(warn && speed != null && limit && speed * 3.6 > limit)
+  const lastChime = useRef(-Infinity)
+  useEffect(() => {
+    if (!over) return
+    const timer = setTimeout(() => {
+      if (performance.now() - lastChime.current > 30000) {
+        guidance.speedChime()
+        lastChime.current = performance.now()
+      }
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [over, limit])
   return (
-    <div className="speed glass" aria-label={'Speed ' + value + ' ' + unit}>
+    <div className={'speed glass' + (over ? ' excessive' : '')} aria-label={'Speed ' + value + ' ' + unit}>
       {limit != null && limit > 0 && (
         <div className="limit" aria-label={'Mapped limit ' + limit + ' km/h'}>
           {unit === 'mph' ? Math.round(limit / 1.609344) : limit}
@@ -226,6 +248,7 @@ export function Speed({
           transform="rotate(135 50 50)"
         />
       </svg>
+      {over && <small role="status">Over limit</small>}
       <b>{value}</b>
       <span>{unit}</span>
     </div>
@@ -233,7 +256,7 @@ export function Speed({
 }
 
 export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'] }) {
-  const toll = nav.route.toll
+  const toll = journeyOverview(nav.route).toll
   return (
     <>
       <div className="row">
@@ -255,9 +278,12 @@ export function Steps({ nav, unit }: { nav: Drive; unit: Settings['distanceUnit'
         <MapPin />
         <span>
           {nav.route.destination.name}
-          <small>Destination</small>
+          <small>{nav.route.following?.length ? 'Next stop' : 'Destination'}</small>
         </span>
       </div>
+      {nav.route.following?.map((leg, i) => <div className="row" key={i}>
+        <MapPin /><span>{leg.destination.name}<small>Then · {formatDistance(leg.meters, unit)}</small></span>
+      </div>)}
       {toll && (
         <div className="row">
           <Coins />

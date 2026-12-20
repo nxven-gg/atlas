@@ -68,6 +68,22 @@ class Guidance {
     if (settings.volume === 0) this.stop()
   }
 
+  speedChime() {
+    const ctx = context
+    if (!ctx || ctx.state !== 'running' || !this.settings.volume) return
+    const tone = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const now = ctx.currentTime
+    tone.frequency.setValueAtTime(740, now)
+    tone.frequency.setValueAtTime(540, now + 0.14)
+    gain.gain.setValueAtTime(0, now)
+    gain.gain.linearRampToValueAtTime(0.15 * this.settings.volume, now + 0.025)
+    gain.gain.linearRampToValueAtTime(0, now + 0.34)
+    tone.connect(gain).connect(ctx.destination)
+    tone.start(now)
+    tone.stop(now + 0.35)
+  }
+
   async unlock() {
     try {
       const ctx = audioContext()

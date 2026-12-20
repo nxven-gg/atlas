@@ -16,10 +16,11 @@ export function followFraming(camera: Camera, portrait: boolean, speed: number, 
   const close = follow ? smooth((95 - remaining) / 75) : 0
   // Lower the viewing angle near the stop line so the last few metres
   // occupy less screen space. Pull back earlier at motorway speeds.
+  const zoom = follow ? smooth((300 - remaining) / 200) : 0
   const tilt = follow ? (portrait ? 7 : 5) + 3 * fast + 6 * close : 0
   return {
     pitch: camera.overhead ? 88 : Math.max(12, Math.min(64, camera.pitch - tilt)),
-    distance: camera.overhead ? camera.distance * 3.25 : camera.distance + 8 * fast + 5 * approach,
+    distance: camera.overhead ? camera.distance * 3.25 : camera.distance + 8 * fast + 5 * approach - 6 * fast * zoom,
     approach,
   }
 }

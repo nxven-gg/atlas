@@ -72,13 +72,21 @@ ATLAS cuts away nearby overhead roads in 3D to keep the vehicle and route visibl
 
 The blue line and white chevrons follow the selected road through forks and exits. Other mapped roads remain visible in grey. The display does not indicate lane count or your lane position. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
+## Stops and driving tools
+
+- Choose **+ Add stop** after entering a destination. Move stops up or remove them before planning. The preview totals all legs. During navigation the bottom bar counts down to the next stop. Tap **Next stop** on arrival to continue.
+- **Route details → Highway services** lists nearby rest areas, petrol stations and tolls ahead on the current leg. Add a service as a stop to calculate access. Nearby facilities can be on a different carriageway or require a detour.
+- Signed exits get a directional preview from 1.5 km. At 800 m the preview can show mapped roads. It zooms in from 300 m to 100 m. It falls back to a diagram when road data is missing. The blue line marks the route and does not specify individual lanes.
+- **Driving HUD** hides the map during guidance. Choose **Show map** to return. Speed warnings use available mapped limits and respect mute. Arrival side appears when supplied by routing or when the destination lies clearly to one side.
+- **Settings → Trip history** keeps up to 100 summaries on this device. The toll amount is the planned estimate. You can turn off saving or clear existing trips.
+
 ## Save a route for offline use
 
 1. Open the production build online and let the service worker finish installing. Preview a route and choose **Save offline**. You can also save from **Route details** while navigating.
 2. Open **Saved → Offline routes**, select the trip and tap **Start GPS**. Manually planned starts still wait for you to join the road near A. The route line, 3D road, turns, mapped signals and available junction headings use data stored on this device.
 3. Use the trash button and confirm **Delete** to remove a drive. Browser storage can be evicted. Recheck your trip online after road changes.
 
-Without data, the minimap shows a route outline. New routes, recalculation, remote map tiles and live place searches need internet. Speech availability depends on installed voices. Keep Atlas in the foreground.
+To also see nearby roads, open **Offline maps** from **Route details** or **Settings** while online. Download each area along the drive. Each area covers roughly 55 km by 55 km. The road view follows the map centre and has less detail than the online map. Outside saved coverage the minimap shows a route outline. New routes, recalculation, remote map tiles and live place searches need internet. Speech availability depends on installed voices. Keep Atlas in the foreground.
 
 ## Personalize the drive
 
@@ -122,6 +130,8 @@ python tests/junctions.py http://127.0.0.1:4174/ATLAS/
 python tests/voice.py http://127.0.0.1:4174/ATLAS/
 python tests/places.py http://127.0.0.1:4174/ATLAS/
 ```
+
+Run `python tests/itinerary.py <url>`, `python tests/junctions.py <url>` and `python tests/regions.py <url>` against a served production build for simulated driving and downloaded road coverage. The regions check downloads the Kuala Lumpur area in an isolated browser.
 
 The drive test checks six viewport sizes, the smallest active header, place saving, manual endpoints, controls, theme continuity, camera, vehicle persistence, the 2D map, subdirectory paths, installation assets, offline reload, failed offline search and simulated arrival. Voice tests cover trim timing, playback, presets, pack import and export, rejected files and the unavailable Web Audio state. The separate `npm test` suite uses deterministic fixtures for route decoding, lane flags, GPS, rerouting, throttling and cancellation.
 

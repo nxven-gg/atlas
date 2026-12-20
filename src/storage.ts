@@ -8,6 +8,8 @@ export interface Settings {
   camera: Camera
   vehicle: Vehicle
   preferences: RoutePreferences
+  speedWarnings: boolean
+  keepHistory: boolean
   highAccuracy: boolean
   night: boolean
   autoLight: boolean
@@ -31,6 +33,8 @@ const defaults: Settings = {
   vehicle: { model: 'sport', color: '#ffb430' },
   preferences: { avoidHighways: false, avoidTolls: false },
   highAccuracy: true,
+  keepHistory: true,
+  speedWarnings: true,
   night: false,
   autoLight: true,
   speedUnit: 'km/h',

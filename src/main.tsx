@@ -1,6 +1,10 @@
 import { createRoot } from 'react-dom/client'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, VolumeX } from 'lucide-react'
+import { Services } from './ui/Services'
+import { Regions } from './ui/Regions'
+import { History, rememberTrip } from './ui/History'
+import { journeyOverview, legs } from './navigation/itinerary'
 import { DrivingScene } from './world'
 import { guidance } from './voice'
 import { useSettings } from './storage'
@@ -33,8 +37,11 @@ function initialShareState(): { screens: Screen[]; plan: Plan } {
 
 function App() {
   const { settings, update, ready, failed } = useSettings()
+  const [historyError, historyFailed] = useState(false)
+  const [hud, setHud] = useState(false)
   const now = useClock()
   const { active: nav, preview } = useNavigation({
+    onTrip: settings.keepHistory ? record => { void rememberTrip(record).catch(() => historyFailed(true)) } : undefined,
     preferences: settings.preferences,
     highAccuracy: settings.highAccuracy,
     onCue: (event, text) => {
@@ -68,6 +75,7 @@ function App() {
   const [context, setContext] = useState<{ source: Route; data: Route }>()
   const screen = screens.at(-1)
   const open = (name: Screen) => {
+    if (name === 'Camera' || name === 'Vehicle') setHud(false)
     if ((name === 'Vehicle' || name === 'Camera') && !noGL) fullMap(false)
     push((list) => [...list, name])
   }
@@ -79,6 +87,8 @@ function App() {
       nav.gps === 'outside' ||
       nav.waitingForStart ||
       (nav.mode === 'live' && nav.progress === 0 && !nav.fix && !nav.joiningStart))
+  const dashboard = hud && !overview && !nav?.offRoute && !home
+  const trip = useMemo(() => nav && journeyOverview(nav.route), [nav?.route])
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
   const locatingRoad = !!nav?.offRoute || !!nav?.joiningStart
   // A known route start can be previewed while the GPS marker is still
@@ -86,7 +96,7 @@ function App() {
   const showMap = full || !!nav?.offRoute
   const editRoute = () => {
     if (!nav) return
-    plan({ From: nav.route.origin, To: nav.route.destination })
+    plan({ From: nav.route.origin, To: trip?.destination, stops: legs(nav.route).slice(0, -1).map(r => r.destination) })
   }
   useKeepScreenOn(nav?.mode === 'live')
   useEffect(() => {
@@ -118,7 +128,7 @@ function App() {
     preview(next)
     setContext(undefined)
     fullMap(noGL)
-    const d = next.destination
+    const d = next.following?.at(-1)?.destination ?? next.destination
     if (!d.googlePlaceId) update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
     close()
   }
@@ -134,6 +144,7 @@ function App() {
   }
   function end() {
     if (nav?.fix && nav.fix.accuracy <= 60) setFix(nav.fix)
+    setHud(false)
     nav?.stop()
     guidance.stop()
     setRoutes([])
@@ -160,6 +171,7 @@ function App() {
             : !online
               ? 'Offline · Recalculation unavailable'
               : ''))) ||
+    (historyError && 'Trip history could not be saved.') ||
     (failed && 'Local storage unavailable. Changes are temporary.')
   const badge =
     nav?.mode === 'arrived' ? 'Arrived' : 'GPS' + (nav?.fix ? ' ±' + Math.round(nav.fix.accuracy) + ' m' : '')
@@ -168,9 +180,9 @@ function App() {
     <main
       data-theme={s.theme}
       className={
-        'drive ' +
+        'drive ' + (dashboard ? 'dashboard ' : '') +
         (home ? 'home-view ' : overview ? 'route-view ' : showMap ? 'flat ' : 'driving ') +
-        (s.night ? 'night' : 'day')
+        (dashboard || s.night ? 'night' : 'day')
       }
     >
       {home ? (
@@ -187,7 +199,7 @@ function App() {
         />
       ) : (
         <>
-          {!overview && !showMap && world && (
+          {!dashboard && !overview && !showMap && world && (
             <DrivingScene
               route={world}
               progress={nav.joiningStart ? 0 : nav.progress}
@@ -207,10 +219,10 @@ function App() {
             />
           )}
           <div className="shade" />
-          <Suspense fallback={null}>
+          {!dashboard && <Suspense fallback={null}>
             <MapView
-              route={nav.route}
-              routes={routes}
+              route={overview ? trip! : nav.route}
+              routes={routes?.includes(nav.route) && !nav.route.following?.length ? routes : undefined}
               onSelectRoute={pickRoute}
               overview={overview}
               joiningStart={nav.joiningStart}
@@ -228,7 +240,7 @@ function App() {
               credits={() => open('Map credits')}
               onContext={(data) => setContext({ source: nav.route, data })}
             />
-          </Suspense>
+          </Suspense>}
           {overview ? (
             <Overview
               key={nav.route.origin.name + nav.route.destination.name}
@@ -247,7 +259,9 @@ function App() {
               <div className="next">
                 <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} preview3D={nav.joiningStart && !showMap} />
               </div>
-              {!nav.offRoute && <div className="modes glass">
+              {dashboard && <button className="exit-hud glass" onClick={() => setHud(false)}>Show map</button>}
+              {!nav.offRoute && !dashboard && <div className="modes glass">
+                <button aria-label="Driving HUD" onClick={() => setHud(true)}>HUD</button>
                 <button
                   aria-label={full ? '3D driving view' : '2D map'}
                   title={full ? '3D driving view' : '2D map'}
@@ -267,8 +281,8 @@ function App() {
                   </>
                 )}
               </div>}
-              <Speed speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
-              {!full && nav.currentRoad && (
+              <Speed warn={s.speedWarnings && !!nav.fixTimestamp} speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
+              {(!full || dashboard) && nav.currentRoad && (
                 <button className="street" onClick={details}>
                   {/^\d+$/.test(nav.currentRoad) ? 'Route ' : ''}
                   {nav.currentRoad}
@@ -357,6 +371,15 @@ function App() {
                   : undefined
               }
             />
+          ) : screen === 'Highway services' && nav ? (
+            <Services route={nav.route} progress={nav.progress} unit={s.distanceUnit} add={stop => plan({
+              From: overview ? nav.route.origin : undefined, To: trip?.destination,
+              stops: [stop, ...legs(nav.route).slice(0, -1).map(r => r.destination)],
+            })} />
+          ) : screen === 'Offline maps' ? (
+            <Regions here={nav?.fix ?? fix ?? mapCenter} route={nav?.route} />
+          ) : screen === 'Trip history' ? (
+            <History unit={s.distanceUnit} />
           ) : screen === 'Saved places' ? (
             <>
               <OfflineRoutes unit={s.distanceUnit} open={route => selectRoutes([route])} />
@@ -376,6 +399,11 @@ function App() {
                   </button>
                 </div>
               )}
+              {!overview && nav.mode === 'live' && <button className="row link" onClick={() => plan({
+                To: trip?.destination, field: 'Stop', stops: legs(nav.route).slice(0, -1).map(r => r.destination),
+              })}>Add a stop</button>}
+              <button className="row link" onClick={() => open('Highway services')}>Highway services</button>
+              <button className="row link" onClick={() => open('Offline maps')}>Offline maps</button>
               <SaveRoute route={nav.route} />
               <Steps nav={nav} unit={s.distanceUnit} />
               <button className="row link" onClick={() => plan()}>

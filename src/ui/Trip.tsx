@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Navigation, ListOrdered, Square, Check, Pencil, LocateFixed, Coins } from 'lucide-react'
 import type { Drive } from './Guidance'
 import type { Place, Route } from '../types'
-import { calculateRoutes, distance, formatRM } from '../navigation'
+import { journeyOverview, legs, planJourney } from '../navigation/itinerary'
+import { distance, formatRM } from '../navigation'
 import { formatDistance, duration, type Settings } from '../storage'
 import { malaysiaTime } from '../time'
 import { SaveRoute } from './Offline'
@@ -37,7 +38,8 @@ export function Overview({
   details: () => void
   cancel: () => void
 }) {
-  const { origin, destination, points } = nav.route
+  const trip = journeyOverview(nav.route)
+  const { origin, destination, points } = trip
   const waiting = nav.mode === 'live'
   const [request, setRequest] = useState<AbortController>()
   const [error, setError] = useState('')
@@ -49,7 +51,7 @@ export function Overview({
     setError('')
     try {
       const origin = { name: 'Current location', device: true, lat: nav.fix.lat, lon: nav.fix.lon }
-      const options = await calculateRoutes(origin, destination, settings.preferences, controller.signal)
+      const options = await planJourney(origin, legs(nav.route).slice(0, -1).map(part => part.destination), destination, settings.preferences, controller.signal)
       if (!controller.signal.aborted) {
         select(options)
         start()
@@ -70,12 +72,12 @@ export function Overview({
         ' away.'
       : nav.error || (waiting ? 'Getting your GPS position…' : ''))
   const options = routes.length ? routes : [nav.route]
-  const activeToll = nav.route.toll
+  const activeToll = trip.toll
   return (
     <section className="route-sheet glass" aria-label="Driving route">
       <div className="route-heading">
-        <strong>{duration(nav.seconds)}</strong>
-        <span>{formatDistance(nav.remaining, settings.distanceUnit)}</span>
+        <strong>{duration(trip.seconds)}</strong>
+        <span>{formatDistance(trip.meters, settings.distanceUnit)}</span>
         {activeToll?.hasToll ? (
           <span className="toll-pill has-toll" title={activeToll.plazas.join(', ') || activeToll.highways.join(', ')}>
             <Coins size={13} />
@@ -139,6 +141,7 @@ export function Overview({
       )}
       <div className="endpoints">
         <Endpoint place={origin} label="A" />
+        {nav.route.following?.length ? <span className="stop-count">{nav.route.following.length} stop{nav.route.following.length > 1 ? 's' : ''}</span> : null}
         <Endpoint place={destination} label="B" />
       </div>
       {!waiting && <SaveRoute route={nav.route} />}
@@ -188,7 +191,7 @@ export function Trip({
           <strong>{arrival}</strong>Arrival
         </span>
         <span>
-          <strong>{nav.offRoute ? '–' : duration(nav.seconds)}</strong>Time
+          <strong>{nav.offRoute ? '–' : duration(nav.seconds)}</strong>{nav.route.following?.length ? 'To stop' : 'Time'}
         </span>
         <span>
           <strong>{nav.offRoute ? '–' : formatDistance(nav.remaining, unit)}</strong>Distance
@@ -196,9 +199,9 @@ export function Trip({
       </button>
       <div className="actions">
         {nav.mode === 'arrived' ? (
-          <button className="primary" onClick={stop}>
+          <button className="primary" onClick={nav.route.following?.length ? nav.continueTrip : stop}>
             <Check size={20} />
-            Done
+            {nav.route.following?.length ? "Next stop" : "Done"}
           </button>
         ) : (
           <button className="stop" aria-label="Stop navigation" title="Stop navigation" onClick={stop}>

@@ -91,6 +91,10 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
   function pin(place: Place) {
     if (picking?.pinName && place.source === 'Pin') place = { ...place, name: picking.pinName }
     const field = picking?.field || 'To'
+    if (field === 'Stop') {
+      plan({ ...picking, stops: [...(picking?.stops ?? []), place], field: 'To' })
+      return
+    }
     const next = { ...picking, [field]: place }
     plan({ ...next, field: field === 'From' ? 'To' : undefined })
   }
@@ -145,7 +149,7 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
         {picking ? (
           <div className="pin-hint">
             <MapPin />
-            <strong>{picking.field === 'From' ? 'Tap your starting point' : 'Tap your destination'}</strong>
+            <strong>{picking.field === 'From' ? 'Tap your starting point' : picking.field === 'Stop' ? 'Tap your stop' : 'Tap your destination'}</strong>
             <button onClick={cancelPick} className="link">
               Cancel
             </button>
