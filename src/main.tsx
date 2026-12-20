@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, VolumeX } from 'lucide-react'
 import { Services } from './ui/Services'
 import { Regions } from './ui/Regions'
+import { readInvite } from './share/invite'
+import { useDrive } from './share/useDrive'
 import { History, rememberTrip } from './ui/History'
 import { journeyOverview, legs } from './navigation/itinerary'
 import { DrivingScene } from './world'
@@ -25,10 +27,14 @@ import './mobile.css'
 import './ui/navigation.css'
 import './ui/directions.css'
 import './ui/drive.css'
+import './share/share.css'
+
+const Share = lazy(() => import('./share/Share'))
 
 const MapView = lazy(() => import('./map/MapView'))
 
-function initialShareState(): { screens: Screen[]; plan: Plan } {
+function initialShareState(): { screens: Screen[]; plan: Plan; invite?: string } {
+  if (location.hash.startsWith('#drive=')) return { screens: ['Share your drive'], plan: {}, invite: readInvite(location.href) ?? '' }
   const params = new URLSearchParams(location.search)
   const plan = sharedPlan(params)
   if (plan) return { screens: ['Plan a drive'], plan }
@@ -39,9 +45,11 @@ function App() {
   const { settings, update, ready, failed } = useSettings()
   const [historyError, historyFailed] = useState(false)
   const [hud, setHud] = useState(false)
+  const [sharedStart, allowJoining] = useState(false)
   const now = useClock()
   const { active: nav, preview } = useNavigation({
     onTrip: settings.keepHistory ? record => { void rememberTrip(record).catch(() => historyFailed(true)) } : undefined,
+    sharedStart,
     preferences: settings.preferences,
     highAccuracy: settings.highAccuracy,
     onCue: (event, text) => {
@@ -49,11 +57,14 @@ function App() {
     },
   })
   const [boot] = useState(initialShareState)
+  const [chooseAfterPlan, setChooseAfterPlan] = useState(false)
+  const [invite, setInvite] = useState(boot.invite)
   const [screens, push] = useState<Screen[]>(boot.screens)
   const [planning, setPlan] = useState<Plan>(boot.plan)
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     if (
+      location.hash.startsWith('#drive=') ||
       params.has('directions') ||
       params.has('share_title') ||
       params.has('share_text') ||
@@ -68,6 +79,7 @@ function App() {
   const [mapCenter, setMapCenter] = useState<Point>()
   const [fix, setFix] = useState<Fix>()
   const s = settings.autoLight ? { ...settings, night: isNight(now, nav?.fix ?? fix) } : settings
+  const share = useDrive(nav, s.distanceUnit, route => selectRoutes([route], true))
   const home = !nav || !!picking
   const [full, fullMap] = useState(false)
   const [noGL, unavailable] = useState(false)
@@ -75,11 +87,17 @@ function App() {
   const [context, setContext] = useState<{ source: Route; data: Route }>()
   const screen = screens.at(-1)
   const open = (name: Screen) => {
+    if (name === 'Share your drive') share.clearError()
     if (name === 'Camera' || name === 'Vehicle') setHud(false)
     if ((name === 'Vehicle' || name === 'Camera') && !noGL) fullMap(false)
     push((list) => [...list, name])
   }
-  const close = () => push([])
+  const close = () => {
+    if (share.room && !share.room.joined) share.leave()
+    setChooseAfterPlan(false)
+    setInvite(undefined)
+    push([])
+  }
   const details = () => open('Route details')
   const overview =
     !!nav &&
@@ -120,8 +138,10 @@ function App() {
     setPlan(initial)
     push(['Plan a drive'])
   }
-  function selectRoutes(options: Route[]) {
+  function selectRoutes(options: Route[], shared = false) {
     if (!options.length) return
+    if (!shared) share.leave()
+    allowJoining(shared)
     guidance.stop()
     setRoutes(options)
     const next = options[0]
@@ -130,9 +150,21 @@ function App() {
     fullMap(noGL)
     const d = next.following?.at(-1)?.destination ?? next.destination
     if (!d.googlePlaceId) update({ recents: [d, ...s.recents.filter((p) => !same(p, d))].slice(0, 8) })
-    close()
+    setInvite(undefined)
+    push(chooseAfterPlan && !shared ? ['Share your drive'] : [])
+    setChooseAfterPlan(false)
+  }
+  function host(item: Route) {
+    if (item !== nav?.route) {
+      if (routes.includes(item)) pickRoute(item)
+      else selectRoutes([item])
+      push(['Share your drive'])
+    }
+    void share.begin(item)
   }
   function pickRoute(next: Route) {
+    if (next !== nav?.route) share.leave()
+    allowJoining(false)
     guidance.stop()
     preview(next)
     setContext(undefined)
@@ -143,6 +175,8 @@ function App() {
     close()
   }
   function end() {
+    share.leave()
+    allowJoining(false)
     if (nav?.fix && nav.fix.accuracy <= 60) setFix(nav.fix)
     setHud(false)
     nav?.stop()
@@ -201,6 +235,7 @@ function App() {
         <>
           {!dashboard && !overview && !showMap && world && (
             <DrivingScene
+              drivers={share.drivers}
               route={world}
               progress={nav.joiningStart ? 0 : nav.progress}
               speed={nav.joiningStart ? 0 : nav.speed}
@@ -221,6 +256,7 @@ function App() {
           <div className="shade" />
           {!dashboard && <Suspense fallback={null}>
             <MapView
+              drivers={share.drivers}
               route={overview ? trip! : nav.route}
               routes={routes?.includes(nav.route) && !nav.route.following?.length ? routes : undefined}
               onSelectRoute={pickRoute}
@@ -246,6 +282,8 @@ function App() {
               key={nav.route.origin.name + nav.route.destination.name}
               nav={nav}
               routes={routes}
+              share={() => open('Share your drive')}
+              sharing={!!share.room?.joined}
               settings={s}
               details={details}
               edit={editRoute}
@@ -258,6 +296,15 @@ function App() {
             <>
               <div className="next">
                 <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} preview3D={nav.joiningStart && !showMap} />
+                {share.room?.joined && <button className="drive-peers" onClick={() => open('Share your drive')}
+                  aria-label="Shared drive details">
+                  <CarFront size={17} />
+                  {share.status !== 'Connected' ? share.status : share.drivers.length
+                    ? share.drivers[0].name + ' · ' + share.drivers[0].label +
+                      (share.drivers.length > 1 ? ' +' + (share.drivers.length-1) : '')
+                    : 'Sharing · Waiting for cars'}
+                  <span>›</span>
+                </button>}
               </div>
               {dashboard && <button className="exit-hud glass" onClick={() => setHud(false)}>Show map</button>}
               {!nav.offRoute && !dashboard && <div className="modes glass">
@@ -339,7 +386,8 @@ function App() {
           </button>
         </nav>
       </header>
-      {status && (
+      {share.error && !screen && <button className="alert glass" onClick={share.clearError}>{share.error} ×</button>}
+      {status && !share.error && (
         <div className="alert glass" role="status">
           {status}
         </div>
@@ -350,7 +398,12 @@ function App() {
           close={close}
           back={screens.length > 1 ? () => push(screens.slice(0, -1)) : undefined}
         >
-          {screen === 'Plan a drive' || screen === 'Set home' || screen === 'Set work' ? (
+          {screen === 'Share your drive' ? (
+            <Suspense fallback={<p>Opening sharing…</p>}>
+              <Share share={share} route={nav?.route} alternatives={routes} unit={s.distanceUnit} live={nav?.mode === 'live'}
+                invite={invite} choose={host} close={close} plan={() => { plan(); setChooseAfterPlan(true) }} />
+            </Suspense>
+          ) : screen === 'Plan a drive' || screen === 'Set home' || screen === 'Set work' ? (
             <Planner
               key={screen + (planning.query ?? '')}
               mapCenter={mapCenter}
@@ -391,7 +444,7 @@ function App() {
                 <div className="route-buttons">
                   {nav.mode === 'preview' && (
                     <button className="primary wide" onClick={start}>
-                      Start GPS
+                      {share.room?.joined ? 'Start & share GPS' : 'Start GPS'}
                     </button>
                   )}
                   <button className="row link" onClick={editRoute}>
@@ -402,6 +455,7 @@ function App() {
               {!overview && nav.mode === 'live' && <button className="row link" onClick={() => plan({
                 To: trip?.destination, field: 'Stop', stops: legs(nav.route).slice(0, -1).map(r => r.destination),
               })}>Add a stop</button>}
+              <button className="row link" onClick={() => open('Share your drive')}>Share your drive</button>
               <button className="row link" onClick={() => open('Highway services')}>Highway services</button>
               <button className="row link" onClick={() => open('Offline maps')}>Offline maps</button>
               <SaveRoute route={nav.route} />

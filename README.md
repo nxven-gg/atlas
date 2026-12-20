@@ -72,6 +72,14 @@ ATLAS cuts away nearby overhead roads in 3D to keep the vehicle and route visibl
 
 The blue line and white chevrons follow the selected road through forks and exits. Other mapped roads remain visible in grey. The display does not indicate lane count or your lane position. Atlas shows mapped traffic lights without live signal phases. A dash indicates missing speed readings. A red-ringed number shows the mapped speed limit where supplied.
 
+## Share your drive
+
+1. While parked, tap **Share → Show QR**. Choose a saved route or plan a new one and select the route to share. From an existing route use **Share drive** in the preview or **Share your drive** under Route details.
+2. On the other phone choose **Share → Scan QR**. Scan the screen, choose a screenshot or paste the invitation link. The phone camera can also open the link. The host must be connected. Check the route before starting.
+3. Tap **Start & share** on each phone. Sharing an already active drive starts sending positions immediately. A teal car marks each driver on the minimap and full map. A nearby car on the same road also appears in 3D where visible. A dashed edge marker points towards a driver beyond the map. Tap the car distance to see the group and stop sharing.
+
+The invite grants access to the route and shared positions. Send it only to people you trust. Keep both phones online with ATLAS in the foreground. Sharing expires after eight hours and can be stopped independently of navigation. Each driver follows their own GPS after receiving the selected route. Later reroutes are local. Location, road matching and relative distances are approximate. The [community relay](https://test.mosquitto.org/) can be slow or unavailable. [Sharing and privacy details](ROUTING.md#shared-drives).
+
 ## Stops and driving tools
 
 - Choose **+ Add stop** after entering a destination. Move stops up or remove them before planning. The preview totals all legs. During navigation the bottom bar counts down to the next stop. Tap **Next stop** on arrival to continue.
@@ -134,6 +142,8 @@ python tests/places.py http://127.0.0.1:4174/ATLAS/
 Run `python tests/itinerary.py <url>`, `python tests/junctions.py <url>` and `python tests/regions.py <url>` against a served production build for simulated driving and downloaded road coverage. The regions check downloads the Kuala Lumpur area in an isolated browser.
 
 The drive test checks six viewport sizes, the smallest active header, place saving, manual endpoints, controls, theme continuity, camera, vehicle persistence, the 2D map, subdirectory paths, installation assets, offline reload, failed offline search and simulated arrival. Voice tests cover trim timing, playback, presets, pack import and export, rejected files and the unavailable Web Audio state. The separate `npm test` suite uses deterministic fixtures for route decoding, lane flags, GPS, rerouting, throttling and cancellation.
+
+Run `python tests/share.py <url>` against a production build to test the QR image flow. Add `--camera` to feed the same generated QR into a simulated video stream. These checks use two temporary Chromium profiles, synthetic GPS positions and the configured sharing relay.
 
 ## Scope and field checks
 

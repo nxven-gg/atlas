@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as T from 'three'
 import type { Route, Camera, Theme, Vehicle, VoiceEvent } from '../types'
+import type { Driver } from '../share/relative'
 import { disposeTree } from './geometry'
 import { RoadPath, offset } from './path'
 import { followFraming } from './framing'
@@ -13,6 +14,7 @@ import { createSky, ThemeManager } from './themes'
 export { ThemeManager } from './themes'
 
 type Props = {
+  drivers: Driver[]
   route: Route
   progress: number
   speed?: number | null
@@ -66,6 +68,37 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     disposed = false
   scene.add(road, car, ground)
 
+  const drivers = new Map<string, { model: VehicleRig; at: number }>()
+  function updateDrivers(dt: number) {
+    const visible = new Set<string>()
+    for (const driver of props.drivers) {
+      const at = driver.at
+      if (at == null || Math.abs(at-progress) < 5 || at-progress > 390 || progress-at > 85) continue
+      visible.add(driver.id)
+      let peer = drivers.get(driver.id)
+      if (!peer) {
+        const model = makeVehicle({ model: 'suv', color: '#00d3b4' }, look)
+        const pointer = new T.Mesh(new T.ConeGeometry(0.45, 0.7, 4), new T.MeshBasicMaterial({ color: '#00ffdc' }))
+        pointer.position.y = 2.8
+        pointer.rotation.z = Math.PI
+        model.add(pointer)
+        scene.add(model)
+        drivers.set(driver.id, peer = { model, at })
+      }
+      // Ease between reported fixes. Never extrapolate through a junction.
+      peer.at = Math.abs(peer.at-at) > 65 ? at : T.MathUtils.lerp(peer.at, at, 1-Math.exp(-dt*6))
+      const spot = path.at(peer.at)
+      peer.model.visible = Math.abs(peer.at-progress) >= 5
+      peer.model.position.set(...offset(spot, 0, 0.035))
+      peer.model.rotation.set(Math.atan(spot.slope), -spot.angle, 0, 'YXZ')
+    }
+    for (const [id, peer] of drivers) if (!visible.has(id)) {
+      scene.remove(peer.model)
+      disposeTree(peer.model)
+      drivers.delete(id)
+    }
+  }
+
   function remake() {
     disposeTree(road)
     anchor = Math.round(progress / 140) * 140
@@ -98,6 +131,8 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
     const p = path.at(progress)
     car.position.set(...offset(p, 0, 0.031))
     car.rotation.set(Math.atan(p.slope), -p.angle, 0, 'YXZ')
+
+    updateDrivers(dt)
 
     // Animate wheels, subtle sporty lean, and brake glow
     const moved = Math.max(0, progress - prevProgress)
@@ -214,15 +249,17 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       const context = props.route !== next.route
       const rebuild = props.theme !== next.theme || props.night !== next.night
       const paint = props.vehicle.color !== next.vehicle.color || props.vehicle.model !== next.vehicle.model
+      const sharedCars = props.drivers !== next.drivers
       const zoom = props.camera !== next.camera
       const movement = props.progress !== next.progress || props.fixTimestamp !== next.fixTimestamp
       const speedChanged = props.speed !== next.speed
       const maneuverChanged = props.nextManeuverAt !== next.nextManeuverAt || props.nextEvent !== next.nextEvent
       props = next
-      if (!context && !rebuild && !paint && !zoom && !movement && !speedChanged && !maneuverChanged) return
+      if (!sharedCars && !context && !rebuild && !paint && !zoom && !movement && !speedChanged && !maneuverChanged) return
       if (rebuild) {
         scene.remove(road, car)
         disposeTree(scene)
+        drivers.clear()
         look = ThemeManager.resolve(props.theme, props.night)
         sky = createSky(scene, look)
         ground = makeGround(look)
@@ -242,7 +279,7 @@ function setup(canvas: HTMLCanvasElement, initial: Props) {
       if (jump) progress = props.progress
       if (jump || rebuild || context) remake()
       if (jump) yaw = path.at(progress).angle
-      if (zoom || movement || context || speedChanged || maneuverChanged) settle = performance.now() + 1200
+      if (sharedCars || zoom || movement || context || speedChanged || maneuverChanged) settle = performance.now() + 1200
       schedule()
     },
     dispose() {

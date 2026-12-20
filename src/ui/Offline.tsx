@@ -28,7 +28,7 @@ async function change(id: string, route?: Route) {
   })
 }
 
-async function savedRoutes() {
+export async function savedRoutes() {
   const db = await database()
   return new Promise<Record[]>((resolve, reject) => {
     const req = db.transaction('app').objectStore('app').getAll(IDBKeyRange.bound(prefix, prefix+'~'))

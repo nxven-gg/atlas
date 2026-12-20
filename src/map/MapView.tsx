@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Map as MapLibre, Marker, LngLatBounds, MercatorCoordinate } from 'maplibre-gl'
 import { baseMap, coords } from './base'
-import { Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
+import type { Driver } from '../share/relative'
+import { CarFront, Expand, Info, LocateFixed, Route as RouteIcon } from 'lucide-react'
 import type { Point, Route } from '../types'
 import { distance, sampleRoute } from '../navigation'
 import { routeSection } from '../navigation/geo'
@@ -13,6 +14,7 @@ import { followOfflineMap, offlineStyle } from './offline'
 import { malaysiaCamera, showCoverage } from './places'
 
 interface Props {
+  drivers: Driver[]
   night?: boolean
   hidden?: boolean
   overview?: boolean
@@ -127,7 +129,7 @@ function midpoint(a: Point, b: Point) {
   return { lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 }
 }
 
-function Sketch({ position, route, heading, north, full, motion, joiningStart, hidePosition, slowdown }: Props) {
+function Sketch({ drivers, position, route, heading, north, full, motion, joiningStart, hidePosition, slowdown }: Props) {
   const frameStart = joiningStart && !full
   const center = frameStart ? midpoint(position, route.points[0]) : position
   const latScale = 111195
@@ -161,6 +163,11 @@ function Sketch({ position, route, heading, north, full, motion, joiningStart, h
           <circle r="32" fill="#105bde" stroke="white" strokeWidth="5" />
           <text textAnchor="middle" y="11" fill="white" fontSize="32" fontWeight="800">A</text>
         </g>}
+        {drivers.map(driver => <g key={driver.id} aria-label={driver.name + ' ' + driver.label}
+          transform={'translate('+point(driver)+') rotate('+driver.heading+') scale('+size+')'}>
+          <rect width="26" height="42" x="-13" y="-21" rx="8" fill="#008577" stroke="#fff" strokeWidth="4" />
+          <path d="M-7 -6H7 M-7 8H7" stroke="white" strokeWidth="4" />
+        </g>)}
         {!hidePosition && <g transform={'translate('+point(position)+') rotate('+heading+') scale('+size+')'}
           fill="#067aff" stroke="white" strokeWidth={5}>
           {joiningStart && (motion.speed ?? 0) < 1.2
@@ -206,6 +213,32 @@ function altsGeoJson(route: Route, routes?: Route[], overview?: boolean) {
         geometry: { type: 'LineString' as const, coordinates: r.points.map(coords) },
       })),
   }
+}
+
+function DriverPin({ map, driver, full }: { map: MapLibre; driver: Driver; full: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!
+    function update() {
+      const { x, y } = map.project(coords(driver))
+      const { clientWidth: w, clientHeight: h } = map.getContainer()
+      if (!w || !h) return
+      const dx = x-w/2, dy = y-h/2
+      // Keep a dashed directional marker at the edge for cars outside the minimap.
+      const inset = full ? 30 : 21
+      const scale = Math.max(1, Math.abs(dx)/Math.max(1,w/2-inset), Math.abs(dy)/Math.max(1,h/2-inset))
+      el.classList.toggle('away', scale > 1)
+      el.style.setProperty('--dir', Math.atan2(dx, -dy) + 'rad')
+      el.style.transform = 'translate(' + (w/2+dx/scale) + 'px,' + (h/2+dy/scale) + 'px) translate(-50%, -50%)'
+    }
+    update()
+    map.on('render', update)
+    return () => { map.off('render', update) }
+  }, [driver, map, full])
+  return <div ref={ref} role="img" aria-label={driver.name + ' ' + driver.label} className="peer-marker">
+    <CarFront size={16} strokeWidth={2.5} />
+    {full && <small>{driver.name} · {driver.label}</small>}
+  </div>
 }
 
 export default function MapView(props: Props) {
@@ -557,6 +590,7 @@ export default function MapView(props: Props) {
       <div className="cartography" ref={div} />
       {overview && (fallback || !map) && <RouteOutline route={route} routes={routes} bounds={bounds} />}
       {!overview && (fallback || !map) && <Sketch {...props} position={position} />}
+      {map && !fallback && props.drivers.map(driver => <DriverPin key={driver.id} driver={driver} map={map} full={full} />)}
       {fallback && <span className="map-failed">Route only</span>}
       {local && covered && <span className="map-failed">Offline map</span>}
       {!full && (

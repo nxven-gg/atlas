@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigation, ListOrdered, Square, Check, Pencil, LocateFixed, Coins } from 'lucide-react'
+import { Navigation, ListOrdered, Square, Check, Pencil, LocateFixed, Coins, QrCode } from 'lucide-react'
 import type { Drive } from './Guidance'
 import type { Place, Route } from '../types'
 import { journeyOverview, legs, planJourney } from '../navigation/itinerary'
@@ -21,6 +21,8 @@ export function Overview({
   nav,
   routes,
   settings,
+  share,
+  sharing,
   start,
   edit,
   select,
@@ -31,6 +33,8 @@ export function Overview({
   nav: Drive
   routes: Route[]
   settings: Settings
+  share: () => void
+  sharing: boolean
   start: () => void
   edit: () => void
   select: (routes: Route[]) => void
@@ -144,7 +148,11 @@ export function Overview({
         {nav.route.following?.length ? <span className="stop-count">{nav.route.following.length} stop{nav.route.following.length > 1 ? 's' : ''}</span> : null}
         <Endpoint place={destination} label="B" />
       </div>
-      {!waiting && <SaveRoute route={nav.route} />}
+      {!waiting && <div className="preview-tools">
+        <SaveRoute route={nav.route} />
+        <button className="link" onClick={share}><QrCode size={17} /> {sharing ? 'Shared drive' : 'Share drive'}</button>
+      </div>}
+      {sharing && <small className="sharing-tip">GPS navigation shares your position with this drive.</small>}
       {note && <p role="status">{note}</p>}
       <div className="route-choices">
         <button onClick={details}>
@@ -153,7 +161,7 @@ export function Overview({
         {!waiting ? (
           <button className="primary" onClick={start}>
             <Navigation size={18} fill="currentColor" />
-            Start GPS
+            {sharing ? 'Start & share' : 'Start GPS'}
           </button>
         ) : far && navigator.onLine ? (
           <button className="primary" onClick={fromHere} disabled={!!request}>

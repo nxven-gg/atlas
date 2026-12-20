@@ -18,6 +18,7 @@ export type TripRecord = {
 }
 
 export type NavigationOptions = {
+  sharedStart?: boolean
   onTrip?: (record: TripRecord) => void
   preferences: RoutePreferences
   highAccuracy: boolean
@@ -295,7 +296,7 @@ export class Navigator {
     const { route, progress, rerouting } = this.state
     const manualStart = this.firstFix && !route.origin.device
     const heading = fix.accuracy <= 20 && (fix.speed ?? 0) > 3 ? (fix.heading ?? undefined) : undefined
-    const previous = this.firstFix && !manualStart ? undefined : progress
+    const previous = this.firstFix && (!manualStart || this.options.sharedStart) ? undefined : progress
     let match = matchPosition(route, fix, previous, heading)
     // A phone can still report the incoming bearing on the first fix after a corner.
     // Prefer an accurate position on the outgoing arm over a stale heading.
@@ -332,7 +333,7 @@ export class Navigator {
     // A manually planned trip may start in another city. Never overwrite it with
     // a route from the device, even if GPS happens to be on a later leg.
     if (
-      manualStart &&
+      manualStart && !(this.options.sharedStart && match.offset <= offThreshold) &&
       (toStart > 100 ||
         match.progress > 150 ||
         match.offset > offThreshold)

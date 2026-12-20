@@ -10,6 +10,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  QrCode,
   Star,
   X,
   Navigation,
@@ -194,6 +195,10 @@ export function Home({ settings, online, open, plan, picking, cancelPick, fix, o
                   <Star />
                 </i>
                 Saved
+              </button>
+              <button className="share-shortcut" aria-label="Share your drive" onClick={() => open('Share your drive')}>
+                <i><QrCode /></i>
+                Share
               </button>
             </div>
             {settings.recents.slice(0, 2).map((place, i) => (

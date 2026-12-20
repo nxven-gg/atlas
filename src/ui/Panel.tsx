@@ -4,6 +4,7 @@ import { ChevronLeft, X } from 'lucide-react'
 export type Screen =
   | 'Settings'
   | 'Trip history'
+  | 'Share your drive'
   | 'Offline maps'
   | 'Highway services'
   | 'Voice studio'
