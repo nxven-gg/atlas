@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Maneuver, Route } from '../types'
 import { detectMarkings, stabilize } from './markings'
-import { approachLanes, approachShape, reliablePosition, roadCue } from './overlay'
+import { openingHeight } from './opening'
+import { approachLanes, approachShape, reliablePosition, roadCue, turnShape, upcomingTurn } from './overlay'
 
 function frame(slopes: number[], width = 320, height = 180) {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -76,6 +77,48 @@ describe('Live Road', () => {
     expect(path[0].x).toBeLessThan(path.at(-1)!.x)
     expect(approachShape(nav, 25)[0].y).toBeGreaterThan(path[0].y)
     expect(approachShape(nav, 30).every(point => Number.isFinite(point.x + point.y))).toBe(true)
+  })
+
+  it.each(['left', 'right'] as const)('curves through the selected %s turn at 5 m, with a shorter fallback', side => {
+    const sign = side === 'left' ? -1 : 1
+    const origin = { name: 'Start', lat: 3.15, lon: 101.7 }
+    const corner = { ...origin, lat: 3.15027 }
+    const destination = { ...corner, name: 'Finish', lon: 101.7 + sign * 0.00027 }
+    const step: Maneuver = { at: 30, side, event: side, instruction: 'Turn ' + side }
+    const route: Route = { origin, destination, meters: 60, seconds: 10, distances: [0, 30, 60],
+      points: [origin, corner, destination], maneuvers: [step] }
+    const nav = { next: step, route, speed: 0 }
+    expect(upcomingTurn(nav, 10)).toBeUndefined()
+    expect(upcomingTurn(nav, 31)).toBeUndefined()
+    expect(upcomingTurn({ ...nav, next: { ...step, roundabout: 'enter' } }, 25)).toBeUndefined()
+    const turn = upcomingTurn(nav, 25)!
+    expect(turn.angle).toBeCloseTo(90)
+    const preview = turnShape(turn, 5)
+    const extended = turnShape(turn, 5, 0.58)
+    expect(extended.at(-1)).toMatchObject({ x: 160, y: 120 })
+    expect((preview[0].x - 160) * sign).toBeGreaterThan(60)
+    expect((extended[0].x - 160) * sign).toBeGreaterThan(140)
+    expect(extended[0].y).toBeCloseTo(extended[3].y)
+    expect(turnShape(turn, 5, 0.6)[0].y).toBeGreaterThan(extended[0].y)
+    const fork = turnShape({ ...turn, fork: true, angle: 22 }, 5, 0.58)
+    expect(fork[0].y).toBeLessThan(fork[4].y)
+    expect(Math.abs(fork[0].x - 160)).toBeLessThan(Math.abs(extended[0].x - 160))
+  })
+
+  it('looks for a band of pavement on the selected side, rejecting glare, blank frames and thin lines', () => {
+    const image = frame([], 320, 600)
+    const band = (rows: number, light: number) => {
+      for (let y = 342; y < 342 + rows; y++)
+        image.data.fill(light, (y * 320 + 150) * 4, (y + 1) * 320 * 4)
+    }
+    expect(openingHeight(image, 'right')).toBeUndefined()
+    band(6, 91)
+    expect(openingHeight(image, 'right')).toBeUndefined()
+    band(50, 250)
+    expect(openingHeight(image, 'right')).toBeUndefined()
+    band(50, 75)
+    expect(openingHeight(image, 'right')).toBeCloseTo(0.59)
+    expect(openingHeight(image, 'left')).toBeUndefined()
   })
 
   it('leaves space for the route preview if the detected strip is too short to paint', () => {

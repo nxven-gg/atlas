@@ -4,7 +4,7 @@ import type { Settings } from '../storage'
 import { useProgress } from '../navigation/useProgress'
 import { Instruction, type Drive } from '../ui/Guidance'
 import { Panel } from '../ui/Panel'
-import { approachLanes, reliablePosition, roadCue } from './overlay'
+import { approachLanes, reliablePosition, roadCue, upcomingTurn } from './overlay'
 import { RoadPaint } from './RoadPaint'
 import { RoutePreview } from './RoutePreview'
 import { useRoadCamera } from './useRoadCamera'
@@ -54,8 +54,9 @@ type Props = {
 }
 
 export function LiveRoad({ nav, unit, online, details, close }: Props) {
-  const { video, error, ready, road } = useRoadCamera(close, !!approachLanes(nav))
   const progress = useProgress(nav.motion)
+  const turn = upcomingTurn(nav, progress)
+  const { video, error, ready, road, openingY } = useRoadCamera(close, !!approachLanes(nav), turn)
   // GPS can go silent without firing an error, even while the camera runs.
   const [, refresh] = useState(0)
   useEffect(() => {
@@ -64,7 +65,9 @@ export function LiveRoad({ nav, unit, online, details, close }: Props) {
     return () => clearTimeout(timeout)
   }, [nav.fixTimestamp])
   const reliable = ready && !error && !nav.offRoute && !nav.joiningStart && reliablePosition(nav, Date.now())
-  const cue = reliable && road ? roadCue(nav, road, progress) : undefined
+  const bend = turn && (openingY != null || nav.next.at - progress <= Math.max(turn.fork ? 20 : 12, (nav.speed ?? 0) * 1.3))
+    ? turn : undefined
+  const cue = reliable && road && !bend ? roadCue(nav, road, progress) : undefined
   const preview = reliable && !cue
   const status = !ready ? 'Opening rear camera…'
     : nav.offRoute ? ''
@@ -75,7 +78,7 @@ export function LiveRoad({ nav, unit, online, details, close }: Props) {
   return <>
     <video className="road-video" ref={video} autoPlay playsInline muted aria-hidden="true" />
     {road && cue && <RoadPaint road={road} cue={cue} />}
-    {preview && <RoutePreview nav={nav} progress={progress} unit={unit} />}
+    {preview && <RoutePreview nav={nav} progress={progress} turn={bend} openingY={openingY} />}
     <div className="next">
       <Instruction nav={nav} unit={unit} details={details} online={online} preview3D={false} />
       {reliable && <LaneGuide nav={nav} />}

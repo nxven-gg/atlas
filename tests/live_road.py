@@ -63,7 +63,7 @@ SIMULATION = """
           ctx.fillStyle = '#080e15'
           ctx.fillRect(0,0,960,540)
           ctx.fillStyle = '#495255'
-          ctx.fillRect(0,295,960,90)
+          ctx.fillRect(460,295,window.blocked ? 40 : 500,90)
           return
         }
         ctx.fillStyle = 'white'
@@ -148,7 +148,8 @@ def check(page, url):
     page.evaluate('markings=false')
     expect(page.locator('.road-paint')).to_have_count(0)
     expect(page.locator('.route-preview')).to_be_visible()
-    expect(page.locator('.preview-turn')).to_have_text('105 m')
+    expect(page.locator('.route-preview')).to_have_text('')
+    expect(page.locator('.instruction .numbers')).to_have_text('105 m')
     page.evaluate('window.accuracy=80; fix()')
     expect(page.locator('.route-preview')).to_have_count(0)
     expect(back).to_be_visible()
@@ -215,18 +216,37 @@ def check(page, url):
     page.evaluate('markings=false')
     destination = route['destination']
     page.evaluate('data => finishReroute(data)', {'trip': {'summary': {'time': 60}, 'legs': [{
-        'shape': encode([(3.15, 101.701), (3.150675, 101.701), (destination['lat'], destination['lon'])]),
+        'shape': encode([(3.15, 101.701), (3.150675, 101.701), (3.150989, 101.701),
+                         (3.150989, 101.702), (destination['lat'], destination['lon'])]),
         'maneuvers': [
             dict(type=1, instruction='Depart.', begin_shape_index=0, end_shape_index=1, time=20),
             dict(type=26, instruction='Take the third exit.', roundabout_exit_count=3,
-                 begin_shape_index=1, end_shape_index=2, time=40),
-            dict(type=4, instruction='Arrived.', begin_shape_index=2, end_shape_index=2, time=0),
+                 begin_shape_index=1, end_shape_index=2, time=10),
+            dict(type=10, instruction='Turn right.', begin_shape_index=2, end_shape_index=4, time=30),
+            dict(type=4, instruction='Arrived.', begin_shape_index=4, end_shape_index=4, time=0),
         ]
     }]}})
-    expect(page.locator('.preview-turn')).to_have_text('Exit 3')
+    expect(page.locator('.instruction')).to_contain_text('Exit 3')
     page.evaluate('window.north=70; window.speed=0; fix()')
     expect(page.locator('.numbers')).to_have_text('5 m')
-    expect(page.locator('.preview-turn')).to_have_text('Exit 3')
+    expect(page.locator('.instruction')).to_contain_text('Exit 3')
+    expect(page.locator('.route-preview')).to_have_text('')
+    expect(page.locator('.route-preview[data-turn]')).to_have_count(0)
+    page.evaluate('window.north=105; fix()')
+    bend = page.locator('.route-preview[data-turn="right"]')
+    expect(bend).to_be_visible()
+    expect(page.locator('.instruction .numbers')).to_have_text('5 m')
+    expect(page.get_by_text('5 m', exact=True)).to_have_count(1)
+    expect(bend).to_have_text('')
+    page.wait_for_function("document.querySelector('.route-preview polyline')?.points[0].x > 300")
+    screenshot('right-turn')
+    # Limit the extension when the road no longer opens to the right.
+    page.evaluate('window.blocked=true')
+    page.wait_for_function("document.querySelector('.route-preview[data-turn=right] polyline')?.points[0].x < 270")
+    page.set_viewport_size(dict(width=812, height=375))
+    page.evaluate('window.blocked=false')
+    page.wait_for_function("document.querySelector('.route-preview polyline')?.points[0].x > 300")
+    screenshot('right-landscape')
     assert page.evaluate("track === before && track.readyState === 'live'")
     button('Stop navigation').click()
     page.wait_for_function("track.readyState==='ended'")

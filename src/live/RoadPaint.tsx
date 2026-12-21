@@ -10,8 +10,8 @@ export function RoadPaint({ road, cue }: { road: Markings; cue: Cue }) {
       <defs>
         <linearGradient id="lane-wash" x1="0" x2="0" y1="0" y2="1">
           <stop stopColor="#12efbd" stopOpacity=".04" />
-          <stop offset=".48" stopColor="#02e29c" stopOpacity=".42" />
-          <stop offset="1" stopColor="#00dda6" stopOpacity=".09" />
+          <stop offset=".48" stopColor="#02e29c" stopOpacity=".17" />
+          <stop offset="1" stopColor="#00dda6" stopOpacity=".03" />
         </linearGradient>
       </defs>
       {cue.indices.map(index => {
@@ -39,18 +39,16 @@ export function RoadPaint({ road, cue }: { road: Markings; cue: Cue }) {
           {cue.highlight && <>
             <polygon fill="url(#lane-wash)" points={[point(.05,0), point(.95,0), point(.95,1), point(.05,1)].join(' ')} />
             <path d={'M' + point(.05,0) + 'L' + point(.05,1) + 'M' + point(.95,0) + 'L' + point(.95,1)}
-              stroke="#65ffcf" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+              stroke="#65ffcf" strokeOpacity=".62" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </>}
-          {cue.side ? <g fill="none" strokeLinecap="round" strokeLinejoin="round"
+          {cue.side ? <g fill="none" strokeLinecap="round" strokeLinejoin="round" opacity=".68"
             transform={'translate(' + point(0.5, 0.55) + ') scale(' + (cue.side === 'left' ? -scale : scale) + ' ' + scale + ')'}>
-            <path d={turn} stroke={ink} strokeWidth="11" />
-            <path d={turn} stroke="white" strokeWidth="6.5" />
+            <path d={turn} stroke={ink} strokeWidth="7" />
+            <path d={turn} stroke="white" strokeWidth="4" />
           </g> : [0.1, 0.54].map(at =>
-            <polygon key={at} points={[
-              point(0.24, at + 0.2), point(0.5, at), point(0.76, at + 0.2),
-              point(0.76, at + 0.32), point(0.5, at + 0.14), point(0.24, at + 0.32),
-            ].join(' ')} fill="white" stroke={ink}
-              strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
+            <polyline key={at} points={[point(0.3, at + 0.15), point(0.5, at), point(0.7, at + 0.15)].join(' ')}
+              fill="none" stroke="white" strokeOpacity=".75" strokeWidth="3" strokeLinecap="round"
+              strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
         </g>
       })}
     </svg>

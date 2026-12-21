@@ -1,5 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { detectMarkings, stabilize, type Markings } from './markings'
+import { openingHeight } from './opening'
+import type { TurnPreview } from './overlay'
+import type { Maneuver } from '../types'
 
 function cameraError(error: unknown) {
   if (error instanceof DOMException) {
@@ -9,10 +12,26 @@ function cameraError(error: unknown) {
   return 'Camera unavailable. Close other camera apps and try again while parked.'
 }
 
-export function useRoadCamera(close: () => void, allLanes: boolean) {
+export function useRoadCamera(close: () => void, allLanes: boolean, turn?: TurnPreview) {
   const onClose = useEffectEvent(close)
-  const analyzeLayout = useEffectEvent((frame: ImageData) => detectMarkings(frame, allLanes))
   const video = useRef<HTMLVideoElement>(null)
+  const [opening, setOpening] = useState<{ step: Maneuver; height: number; frames: number; missed: number }>()
+  const analyzeLayout = useEffectEvent((frame: ImageData) => {
+    const height = turn && openingHeight(frame, turn.side)
+    setOpening(old => {
+      if (!turn) return undefined
+      if (height == null) {
+        // Bridge a couple of frames of glare, never a change of maneuver.
+        if (old?.step === turn.step && old.frames >= 3 && old.missed < 2)
+          return { ...old, missed: old.missed + 1 }
+        return undefined
+      }
+      if (!old || old.step !== turn.step || Math.abs(height - old.height) > 0.05)
+        return { step: turn.step, height, frames: 1, missed: 0 }
+      return { step: turn.step, height: old.height * 0.75 + height * 0.25, frames: old.frames + 1, missed: 0 }
+    })
+    return detectMarkings(frame, allLanes)
+  })
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const [road, setRoad] = useState<Markings>()
@@ -47,10 +66,14 @@ export function useRoadCamera(close: () => void, allLanes: boolean) {
     function interrupted() {
       fail('The camera stopped. Return to navigation and reopen Live Road while parked.')
     }
-    function reset() {
+    function resetMarkings() {
       previous = undefined
       matches = 0
       setRoad(undefined)
+    }
+    function reset() {
+      resetMarkings()
+      setOpening(undefined)
     }
     function analyze() {
       const now = performance.now()
@@ -80,7 +103,7 @@ export function useRoadCamera(close: () => void, allLanes: boolean) {
         ctx.drawImage(view, (view.videoWidth - width) / 2, (view.videoHeight - height) / 2,
           width, height, 0, 0, buffer.width, buffer.height)
         const found = analyzeLayout(ctx.getImageData(0, 0, buffer.width, buffer.height))
-        if (!found) return reset()
+        if (!found) return resetMarkings()
         const smoothed = stabilize(previous, found)
         previous = smoothed ?? found
         matches = smoothed ? matches + 1 : 1
@@ -123,5 +146,6 @@ export function useRoadCamera(close: () => void, allLanes: boolean) {
       stop()
     }
   }, [])
-  return { video, road, error, ready }
+  const openingY = opening && opening.step === turn?.step && opening.frames >= 3 ? opening.height : undefined
+  return { video, road, error, ready, openingY }
 }

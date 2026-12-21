@@ -1,4 +1,5 @@
 import type { Drive } from '../ui/Guidance'
+import type { Maneuver } from '../types'
 import { bearing, distance, sampleRoute } from '../navigation/geo'
 import { routeCourse } from '../navigation/motion'
 import type { Markings } from './markings'
@@ -22,9 +23,30 @@ export function approachLanes({ next, progress }: Approach) {
   return next.lanes
 }
 
-// The blue route preview is a diagram of the approach. Project the shape of
-// the next 50 m relative to the road course, ending at the next maneuver.
-// Camera orientation and the car's lane are unknown without visible stripes.
+export type TurnPreview = { step: Maneuver; side: 'left' | 'right'; angle: number; fork: boolean }
+
+// Use the outgoing branch of this maneuver, stopping before any second turn.
+// A numbered roundabout entrance is not itself a turn across the island.
+export function upcomingTurn({ route, next, speed }: Pick<Drive, 'route' | 'next' | 'speed'>, progress: number): TurnPreview | undefined {
+  const fork = !!next.fork || !!next.exit || next.event.includes('highway') || next.event.startsWith('keep-')
+  const remaining = next.at - progress
+  if (remaining < 0 || remaining > Math.max(fork ? 35 : 16, (speed ?? 0) * 2) ||
+      next.roundabout === 'enter' || ['uturn', 'arrived', 'change-lane'].includes(next.event)) return
+  const at = sampleRoute(route, next.at)
+  const following = route.maneuvers.find(step => step.at > next.at)
+  const beyond = Math.min(next.at + (fork ? 28 : 14), following?.at ?? route.meters)
+  const incoming = bearing(sampleRoute(route, next.at - 10), at)
+  const outgoing = bearing(at, sampleRoute(route, beyond))
+  const delta = (outgoing - incoming + 540) % 360 - 180
+  let side = next.side
+  if (!side && (fork || next.roundabout === 'exit' || next.event === 'junction') &&
+      next.at >= 3 && beyond - next.at >= 3 && Math.abs(delta) >= 15) side = delta < 0 ? 'left' : 'right'
+  if (!side) return
+  const angle = (side === 'left' ? -1 : 1) * delta
+  return { step: next, side, angle: angle > 5 ? angle : fork ? 28 : 90, fork }
+}
+
+// Route coordinates use a 320 × 120 view box, ordered far to near.
 export function approachShape({ route, next }: Pick<Drive, 'route' | 'next'>, progress: number) {
   const remaining = Math.max(0, next.at - progress)
   const origin = sampleRoute(route, progress)
@@ -37,9 +59,37 @@ export function approachShape({ route, next }: Pick<Drive, 'route' | 'next'>, pr
     const ahead = 4 / (0.08 + 0.92 * y / 120)
     const point = sampleRoute(route, Math.min(progress + ahead, next.at))
     const angle = (bearing(origin, point) - heading) * Math.PI / 180
-    const bend = remaining < 8 ? 0 : Math.sin(angle) * 175 * (1 - y / 120)
+    const bend = remaining < 1 ? 0 : Math.sin(angle) * 175 * (1 - y / 120)
     const x = 160 + Math.max(-68, Math.min(68, bend))
-    points.push({ x, y, half: 6 + y * 0.31 })
+    points.push({ x, y, half: 4 + y * 0.23 })
+  }
+  return points
+}
+
+// A matching opening locates the bend vertically in the camera crop. When
+// markings or contrast are missing, keep the close-range map cue shorter.
+export function turnShape(turn: TurnPreview, remaining: number, openingY?: number) {
+  const sign = turn.side === 'left' ? -1 : 1
+  const mappedY = Math.min(48, 210 / Math.max(4, remaining))
+  const angle = Math.min(turn.fork ? 55 : 100, Math.max(turn.fork ? 18 : 40, turn.angle))
+  const rise = Math.cos(angle * Math.PI / 180) * (turn.fork ? 55 : 34)
+  // Convert the vertical fraction of the camera frame into preview units.
+  // Inset from the far edge to leave the road boundary visible above the path.
+  const centerY = openingY == null ? mappedY : (openingY - 0.53) * 120 / 0.16 + 7
+  const y = Math.min(68, Math.max(12, 12 + rise, centerY))
+  const lateral = Math.sin(angle * Math.PI / 180)
+  const reach = (openingY == null ? 102 : 150) * lateral
+  const corner = Math.min(62, reach * 0.65)
+  const points = []
+  // Round the corner and continue along the chosen exit. Taper the ribbon
+  // across the turn so the far edge of the road remains visible.
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12
+    const along = t < 1 / 3 ? 1 - t * 3 : 0
+    const down = Math.max(0, (t * 3 - 1) / 2)
+    const x = corner * (1 - down) ** 2 + (reach - corner) * along
+    const height = y + (120 - y) * down ** 2 - rise * (x / reach)
+    points.push({ x: 160 + sign * x, y: height, half: 9 + 5 * t + 17 * down ** 2 })
   }
   return points
 }
