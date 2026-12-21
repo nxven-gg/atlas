@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
+from itinerary import encode
 from junctions import fixture
 
 SIMULATION = """
@@ -10,7 +11,8 @@ SIMULATION = """
   window.markings = true
   navigator.geolocation.watchPosition = ok => {
     window.fix = () => ok({timestamp: Date.now(), coords: {
-      latitude: 3.15, longitude: 101.7, accuracy: 4, heading: 0, speed
+      latitude: 3.15 + (window.north || 0) / 111195, longitude: window.lon || 101.7,
+      accuracy: window.accuracy || 4, heading: 0, speed
     }})
     fix()
     return setInterval(() => { if (!window.lost) fix() }, 500)
@@ -57,7 +59,13 @@ SIMULATION = """
         ctx.lineTo(-930,540)
         ctx.lineTo(1010,540)
         ctx.fill()
-        if (!markings) return
+        if (!markings) {
+          ctx.fillStyle = '#080e15'
+          ctx.fillRect(0,0,960,540)
+          ctx.fillStyle = '#495255'
+          ctx.fillRect(0,295,960,90)
+          return
+        }
         ctx.fillStyle = 'white'
         for (const slope of [-3.6,-1.2,1.2]) {
           ctx.beginPath()
@@ -139,11 +147,20 @@ def check(page, url):
     screenshot('landscape')
     page.evaluate('markings=false')
     expect(page.locator('.road-paint')).to_have_count(0)
+    expect(page.locator('.route-preview')).to_be_visible()
+    expect(page.locator('.preview-turn')).to_have_text('105 m')
+    page.evaluate('window.accuracy=80; fix()')
+    expect(page.locator('.route-preview')).to_have_count(0)
+    expect(back).to_be_visible()
+    page.evaluate('window.accuracy=4; fix()')
+    expect(page.locator('.route-preview')).to_be_visible()
     page.evaluate('markings=true')
     expect(page.locator('.lane-highlight')).to_be_visible()
+    expect(page.locator('.route-preview')).to_have_count(0)
     page.evaluate('window.lost=true')
     expect(page.get_by_text('Checking GPS', exact=False)).to_be_visible()
     expect(page.locator('.road-paint')).to_have_count(0)
+    expect(page.locator('.route-preview')).to_have_count(0)
     page.evaluate('window.lost=false; fix()')
     expect(page.locator('.lane-highlight')).to_be_visible()
     back.click()
@@ -175,6 +192,42 @@ def check(page, url):
     entry.click()
     start.click()
     expect(page.locator('.lane-highlight')).to_be_visible()
+    # Deviate from the original road, then approach a roundabout without
+    # painted lanes. Keep the same mounted camera across the new route.
+    page.set_viewport_size(dict(width=384, height=739))
+    page.evaluate("""() => {
+      const original = window.fetch
+      window.fetch = (url, init) => {
+        if (init?.method !== 'POST') return original(url, init)
+        return new Promise(resolve => {
+          window.finishReroute = data => resolve(Response.json(data))
+        })
+      }
+      window.before = track
+      window.lon = 101.701
+      window.speed = 6
+      fix()
+    }""")
+    page.wait_for_function('!!window.finishReroute')
+    expect(page.locator('.recovery')).to_contain_text('Finding a new route')
+    expect(page.locator('.road-video')).to_be_visible()
+    expect(page.locator('.lane-highlight, .route-preview')).to_have_count(0)
+    page.evaluate('markings=false')
+    destination = route['destination']
+    page.evaluate('data => finishReroute(data)', {'trip': {'summary': {'time': 60}, 'legs': [{
+        'shape': encode([(3.15, 101.701), (3.150675, 101.701), (destination['lat'], destination['lon'])]),
+        'maneuvers': [
+            dict(type=1, instruction='Depart.', begin_shape_index=0, end_shape_index=1, time=20),
+            dict(type=26, instruction='Take the third exit.', roundabout_exit_count=3,
+                 begin_shape_index=1, end_shape_index=2, time=40),
+            dict(type=4, instruction='Arrived.', begin_shape_index=2, end_shape_index=2, time=0),
+        ]
+    }]}})
+    expect(page.locator('.preview-turn')).to_have_text('Exit 3')
+    page.evaluate('window.north=70; window.speed=0; fix()')
+    expect(page.locator('.numbers')).to_have_text('5 m')
+    expect(page.locator('.preview-turn')).to_have_text('Exit 3')
+    assert page.evaluate("track === before && track.readyState === 'live'")
     button('Stop navigation').click()
     page.wait_for_function("track.readyState==='ended'")
     expect(button('Saved')).to_be_visible()

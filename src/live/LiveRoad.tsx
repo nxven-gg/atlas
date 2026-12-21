@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, ScanLine, Smartphone, Video } from 'lucide-react'
+import { ArrowUp, Route, ScanLine, Smartphone, Video } from 'lucide-react'
 import type { Settings } from '../storage'
 import { useProgress } from '../navigation/useProgress'
 import { Instruction, type Drive } from '../ui/Guidance'
 import { Panel } from '../ui/Panel'
 import { approachLanes, reliablePosition, roadCue } from './overlay'
 import { RoadPaint } from './RoadPaint'
+import { RoutePreview } from './RoutePreview'
 import { useRoadCamera } from './useRoadCamera'
 
 export function RoadSetup({ nav, start }: { nav: Drive | null; start: () => void }) {
@@ -20,7 +21,7 @@ export function RoadSetup({ nav, start }: { nav: Drive | null; start: () => void
         <p>Secure your phone in a stand with a clear view ahead. Aim the rear camera straight down the road and keep the horizon near the centre.</p>
       </div>
     </div>
-    <p>Keep your eyes on the road and follow posted signs. Experimental arrows and lane highlights can be wrong or disappear.</p>
+    <p>Blue previews show the route. Green highlights show estimated lanes. Both can be wrong. Keep your eyes on the road and follow posted signs.</p>
     <p className="muted">ATLAS processes video on this phone without recording or uploading it.</p>
     {moving && <p role="status" className="warning">Park before starting the camera.</p>}
     <button className="primary wide" disabled={!nav || moving} onClick={start}><Video size={19} /> Start camera</button>
@@ -62,33 +63,25 @@ export function LiveRoad({ nav, unit, online, details, close }: Props) {
     const timeout = setTimeout(() => refresh(n => n + 1), Math.max(0, nav.fixTimestamp + 3001 - Date.now()))
     return () => clearTimeout(timeout)
   }, [nav.fixTimestamp])
-  const reliable = reliablePosition(nav, Date.now())
+  const reliable = ready && !error && !nav.offRoute && !nav.joiningStart && reliablePosition(nav, Date.now())
   const cue = reliable && road ? roadCue(nav, road, progress) : undefined
-  // A brief gap between dashed stripes should not flash a status message.
-  const [searching, setSearching] = useState(false)
-  const tracking = !!road
-  useEffect(() => {
-    if (tracking) {
-      setSearching(false)
-      return
-    }
-    const timeout = setTimeout(() => setSearching(true), 1200)
-    return () => clearTimeout(timeout)
-  }, [tracking])
+  const preview = reliable && !cue
   const status = !ready ? 'Opening rear camera…'
+    : nav.offRoute ? ''
     : nav.joiningStart ? 'Waiting for the route'
     : !reliable ? 'Checking GPS · Overlay paused'
-    : searching ? 'Looking for lane markings' : ''
+    : preview ? 'Route preview' : ''
 
   return <>
     <video className="road-video" ref={video} autoPlay playsInline muted aria-hidden="true" />
     {road && cue && <RoadPaint road={road} cue={cue} />}
+    {preview && <RoutePreview nav={nav} progress={progress} unit={unit} />}
     <div className="next">
       <Instruction nav={nav} unit={unit} details={details} online={online} preview3D={false} />
       {reliable && <LaneGuide nav={nav} />}
     </div>
     {status && !error && <div className="road-status" role="status">
-      <ScanLine size={16} /> {status}
+      {preview ? <Route size={16} /> : <ScanLine size={16} />} {status}
     </div>}
     {error && <Panel title="Live Road" close={close}>
       <p role="alert">{error}</p>

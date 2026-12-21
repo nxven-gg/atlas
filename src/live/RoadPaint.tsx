@@ -1,5 +1,5 @@
 import { xAt, type Markings } from './markings'
-import type { roadCue } from './overlay'
+import { paintBounds, type roadCue } from './overlay'
 
 type Cue = NonNullable<ReturnType<typeof roadCue>>
 
@@ -16,10 +16,7 @@ export function RoadPaint({ road, cue }: { road: Markings; cue: Cue }) {
       </defs>
       {cue.indices.map(index => {
         const left = road.lines[index], right = road.lines[index + 1]
-        const span = Math.min(road.width, road.height)
-        const top = Math.max(left.top, right.top, road.horizon + span * 0.035)
-        const bottom = Math.min(left.bottom, right.bottom, road.height * 0.83)
-        if (bottom - top < span * 0.055) return null
+        const { top, bottom } = paintBounds(road, index)
 
         // Project fractions across and down the detected strip onto the same
         // video pixels, so the glyph narrows toward the vanishing point.

@@ -56,7 +56,10 @@ export function useRoadCamera(close: () => void, allLanes: boolean) {
       const now = performance.now()
       if (view.readyState < 2 || !view.videoWidth || !view.videoHeight || !view.clientWidth || !view.clientHeight ||
           lastFrame === view.currentTime || view.paused) {
-        if (now - lastSeen > 350) reset()
+        if (now - lastSeen > 350) {
+          reset()
+          setReady(false)
+        }
         if (now - lastSeen > 3500) interrupted()
         return
       }

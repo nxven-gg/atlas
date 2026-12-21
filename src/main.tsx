@@ -107,9 +107,10 @@ function App() {
     (nav.mode === 'preview' ||
       nav.gps === 'outside' ||
       nav.waitingForStart ||
-      (nav.mode === 'live' && nav.progress === 0 && !nav.fix && !nav.joiningStart))
+      (nav.mode === 'live' && nav.progress === 0 && !nav.fix && !nav.joiningStart && !cameraOpen))
   const dashboard = hud && !overview && !nav?.offRoute && !home
-  const canUseCamera = nav?.mode === 'live' && !home && !overview && !nav.offRoute && !dashboard
+  // A missed turn pauses the overlay. Keep the mounted camera through recalculation.
+  const canUseCamera = nav?.mode === 'live' && !home && !overview && !dashboard
   const liveRoad = cameraOpen && canUseCamera && !screen
   useEffect(() => {
     if (!canUseCamera || screen) setCameraOpen(false)

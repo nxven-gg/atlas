@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Maneuver, Route } from '../types'
 import { detectMarkings, stabilize } from './markings'
-import { approachLanes, reliablePosition, roadCue } from './overlay'
+import { approachLanes, approachShape, reliablePosition, roadCue } from './overlay'
 
 function frame(slopes: number[], width = 320, height = 180) {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -61,6 +61,27 @@ describe('Live Road', () => {
     const validOnly = { ...next, lanes: next.lanes!.map(lane => ({ ...lane, recommended: false })) }
     expect(roadCue({ ...approach, next: validOnly }, road, 55)).toBeUndefined()
     expect(roadCue({ ...approach, next: { ...next, roundabout: 'enter' } }, road, 55)).toBeUndefined()
+  })
+
+  it('previews the mapped bend up to the maneuver, even in the last few metres', () => {
+    const origin = { name: 'Start', lat: 3.15, lon: 101.7 }
+    const destination = { ...origin, name: 'Finish', lat: 3.15027, lon: 101.7002 }
+    const route: Route = {
+      origin, destination, meters: 60, seconds: 15, distances: [0, 10, 30, 60],
+      points: [origin, { ...origin, lat: 3.15009 }, { lat: 3.15027, lon: 101.69995 }, destination],
+      maneuvers: [{ ...next, at: 30 }],
+    }
+    const nav = { route, next: route.maneuvers[0] }
+    const path = approachShape(nav, 0)
+    expect(path[0].x).toBeLessThan(path.at(-1)!.x)
+    expect(approachShape(nav, 25)[0].y).toBeGreaterThan(path[0].y)
+    expect(approachShape(nav, 30).every(point => Number.isFinite(point.x + point.y))).toBe(true)
+  })
+
+  it('leaves space for the route preview if the detected strip is too short to paint', () => {
+    const road = detectMarkings(frame([-3.6, -1.2, 1.2]), true)!
+    road.lines[0].bottom = road.lines[0].top + 1
+    expect(roadCue(approach, road, 55)).toBeUndefined()
   })
 
   it('removes paint on stale GPS, weak accuracy, off-course travel or rerouting', () => {
