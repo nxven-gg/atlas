@@ -11,6 +11,7 @@ export type Screen =
   | 'Themes'
   | 'Vehicle'
   | 'Camera'
+  | 'Live Road'
   | 'Plan a drive'
   | 'Saved places'
   | 'Set home'

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Volume2, VolumeX } from 'lucide-react'
+import { Camera, CarFront, ChevronLeft, Layers, Search, Settings2, Video, Volume2, VolumeX } from 'lucide-react'
 import { Services } from './ui/Services'
 import { Regions } from './ui/Regions'
 import { readInvite } from './share/invite'
@@ -22,12 +22,14 @@ import { Panel, type Screen } from './ui/Panel'
 import { Preferences } from './ui/Preferences'
 import { Instruction, Speed, Steps } from './ui/Guidance'
 import { Overview, Trip } from './ui/Trip'
+import { LiveRoad, RoadSetup } from './live/LiveRoad'
 import './style.css'
 import './mobile.css'
 import './ui/navigation.css'
 import './ui/directions.css'
 import './ui/drive.css'
 import './share/share.css'
+import './live/live.css'
 
 const Share = lazy(() => import('./share/Share'))
 
@@ -45,6 +47,7 @@ function App() {
   const { settings, update, ready, failed } = useSettings()
   const [historyError, historyFailed] = useState(false)
   const [hud, setHud] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [sharedStart, allowJoining] = useState(false)
   const now = useClock()
   const { active: nav, preview } = useNavigation({
@@ -106,6 +109,12 @@ function App() {
       nav.waitingForStart ||
       (nav.mode === 'live' && nav.progress === 0 && !nav.fix && !nav.joiningStart))
   const dashboard = hud && !overview && !nav?.offRoute && !home
+  const canUseCamera = nav?.mode === 'live' && !home && !overview && !nav.offRoute && !dashboard
+  const liveRoad = cameraOpen && canUseCamera && !screen
+  useEffect(() => {
+    if (!canUseCamera || screen) setCameraOpen(false)
+    if (!canUseCamera && screen === 'Live Road') push([])
+  }, [canUseCamera, screen])
   const trip = useMemo(() => nav && journeyOverview(nav.route), [nav?.route])
   const world = nav && (nav.route === context?.source ? context.data : nav.route)
   const locatingRoad = !!nav?.offRoute || !!nav?.joiningStart
@@ -214,9 +223,9 @@ function App() {
     <main
       data-theme={s.theme}
       className={
-        'drive ' + (dashboard ? 'dashboard ' : '') +
+        'drive ' + (dashboard ? 'dashboard ' : liveRoad ? 'live-road ' : '') +
         (home ? 'home-view ' : overview ? 'route-view ' : showMap ? 'flat ' : 'driving ') +
-        (dashboard || s.night ? 'night' : 'day')
+        (dashboard || liveRoad || s.night ? 'night' : 'day')
       }
     >
       {home ? (
@@ -233,7 +242,8 @@ function App() {
         />
       ) : (
         <>
-          {!dashboard && !overview && !showMap && world && (
+          {liveRoad && <LiveRoad nav={nav} unit={s.distanceUnit} online={online} details={details} close={() => setCameraOpen(false)} />}
+          {!liveRoad && !dashboard && !overview && !showMap && world && (
             <DrivingScene
               drivers={share.drivers}
               route={world}
@@ -254,7 +264,7 @@ function App() {
             />
           )}
           <div className="shade" />
-          {!dashboard && <Suspense fallback={null}>
+          {!liveRoad && !dashboard && <Suspense fallback={null}>
             <MapView
               drivers={share.drivers}
               route={overview ? trip! : nav.route}
@@ -294,7 +304,7 @@ function App() {
             />
           ) : (
             <>
-              <div className="next">
+              {!liveRoad && <div className="next">
                 <Instruction nav={nav} unit={s.distanceUnit} details={details} online={online} preview3D={nav.joiningStart && !showMap} />
                 {share.room?.joined && <button className="drive-peers" onClick={() => open('Share your drive')}
                   aria-label="Shared drive details">
@@ -305,9 +315,11 @@ function App() {
                     : 'Sharing · Waiting for cars'}
                   <span>›</span>
                 </button>}
-              </div>
+              </div>}
               {dashboard && <button className="exit-hud glass" onClick={() => setHud(false)}>Show map</button>}
-              {!nav.offRoute && !dashboard && <div className="modes glass">
+              {!nav.offRoute && !dashboard && !liveRoad && <div className="modes glass">
+                {canUseCamera && <button className="live-entry" aria-label="Open Live Road" title="Open Live Road"
+                  onClick={() => open('Live Road')}><Video size={18} />Live</button>}
                 <button aria-label="Driving HUD" onClick={() => setHud(true)}>HUD</button>
                 <button
                   aria-label={full ? '3D driving view' : '2D map'}
@@ -329,7 +341,7 @@ function App() {
                 )}
               </div>}
               <Speed warn={s.speedWarnings && !!nav.fixTimestamp} speed={nav.speed} unit={s.speedUnit} limit={nav.speedLimit} />
-              {(!full || dashboard) && nav.currentRoad && (
+              {!liveRoad && (!full || dashboard) && nav.currentRoad && (
                 <button className="street" onClick={details}>
                   {/^\d+$/.test(nav.currentRoad) ? 'Route ' : ''}
                   {nav.currentRoad}
@@ -341,7 +353,11 @@ function App() {
         </>
       )}
       <header className="hud">
-        {home ? (
+        {liveRoad ? (
+          <button className="live-close glass" aria-label="Close Live Road" onClick={() => setCameraOpen(false)}>
+            <ChevronLeft size={20} /> {full ? 'Map' : '3D view'}
+          </button>
+        ) : home ? (
           <div className="brand glass">
             <svg viewBox="0 0 40 40" aria-hidden="true">
               <path
@@ -369,7 +385,8 @@ function App() {
             </span>
           </>
         )}
-        <time className="atlas-time glass" aria-label={'Malaysia time ' + malaysiaTime(now)}>{malaysiaTime(now)}</time>
+        {liveRoad ? <span className="live-title"><Video size={17} />Live Road</span> :
+          <time className="atlas-time glass" aria-label={'Malaysia time ' + malaysiaTime(now)}>{malaysiaTime(now)}</time>}
         <nav className="tools glass" aria-label="Navigation tools">
           <button
             title={s.muted ? 'Enable voice' : 'Mute voice'}
@@ -378,16 +395,16 @@ function App() {
           >
             {s.muted ? <VolumeX /> : <Volume2 />}
           </button>
-          <button title="Themes" aria-label="Themes" onClick={() => open('Themes')}>
+          {!liveRoad && <button title="Themes" aria-label="Themes" onClick={() => open('Themes')}>
             <Layers />
-          </button>
-          <button title="Settings" aria-label="Settings" onClick={() => open('Settings')}>
+          </button>}
+          {!liveRoad && <button title="Settings" aria-label="Settings" onClick={() => open('Settings')}>
             <Settings2 />
-          </button>
+          </button>}
         </nav>
       </header>
       {share.error && !screen && <button className="alert glass" onClick={share.clearError}>{share.error} ×</button>}
-      {status && !share.error && (
+      {status && !share.error && !liveRoad && (
         <div className="alert glass" role="status">
           {status}
         </div>
@@ -398,7 +415,9 @@ function App() {
           close={close}
           back={screens.length > 1 ? () => push(screens.slice(0, -1)) : undefined}
         >
-          {screen === 'Share your drive' ? (
+          {screen === 'Live Road' ? (
+            <RoadSetup nav={nav} start={() => { close(); setCameraOpen(true) }} />
+          ) : screen === 'Share your drive' ? (
             <Suspense fallback={<p>Opening sharing…</p>}>
               <Share share={share} route={nav?.route} alternatives={routes} unit={s.distanceUnit} live={nav?.mode === 'live'}
                 invite={invite} choose={host} close={close} plan={() => { plan(); setChooseAfterPlan(true) }} />
@@ -440,6 +459,9 @@ function App() {
             </>
           ) : screen === 'Route details' && nav ? (
             <>
+              {canUseCamera && <button className="row link" onClick={() => open('Live Road')}>
+                <Video size={19} /> Open Live Road
+              </button>}
               {overview && (
                 <div className="route-buttons">
                   {nav.mode === 'preview' && (

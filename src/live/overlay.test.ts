@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import type { Maneuver, Route } from '../types'
+import { detectMarkings, stabilize } from './markings'
+import { approachLanes, reliablePosition, roadCue } from './overlay'
+
+function frame(slopes: number[], width = 320, height = 180) {
+  const data = new Uint8ClampedArray(width * height * 4)
+  const horizon = Math.round(height * 0.42)
+  for (let y = horizon + 5; y < height; y++) {
+    for (const slope of slopes) {
+      const x = Math.round(width / 2 + (y - horizon) * slope)
+      if (x < 2 || x > width - 3) continue
+      const start = (y * width + x - 1) * 4
+      data.fill(235, start, start + 12)
+    }
+  }
+  return { data, width, height, colorSpace: 'srgb' } as ImageData
+}
+
+const next: Maneuver = {
+  at: 110, laneStart: 40, lanePreviewStart: 10,
+  instruction: 'Exit left', side: 'left', event: 'exit-highway',
+  lanes: [
+    { directions: ['left'], recommended: true, valid: true },
+    { directions: ['straight'], recommended: false, valid: false },
+  ],
+}
+const approach = { next, progress: 55, speed: 12, laneCount: 2 }
+
+describe('Live Road', () => {
+  it('rejects blank video, a single boundary, and parallel or implausible markings', () => {
+    for (const slopes of [[], [-1], [0, 0], [-0.5, 0.5], [-2.5, 2.5]]) {
+      expect(detectMarkings(frame(slopes), true)).toBeUndefined()
+    }
+  })
+
+  it('requires consistent geometry even when a camera frame follows a rotation', () => {
+    const road = detectMarkings(frame([-1.2, 1.2]), false)!
+    expect(stabilize(undefined, road)).toBeUndefined()
+    expect(stabilize(road, road)).toBeDefined()
+    expect(stabilize(road, detectMarkings(frame([-1.2, 1.2], 320, 690), false)!)).toBeUndefined()
+    expect(stabilize(road, detectMarkings(frame([-1.75, 0.7]), false)!)).toBeUndefined()
+  })
+
+  it('keeps left-to-right order and uses measured progress for lane eligibility', () => {
+    const road = detectMarkings(frame([-3.6, -1.2, 1.2]), true)!
+    expect(road.centerLane).toBe(1)
+    expect(roadCue(approach, road, 55)).toEqual({ side: 'left', exit: true, indices: [0], highlight: true })
+    const preview = { ...approach, progress: 35 }
+    expect(approachLanes(preview)).toEqual(next.lanes)
+    expect(roadCue(preview, road, 45)).toBeUndefined()
+    expect(roadCue(approach, road, 108)).toBeUndefined()
+    expect(roadCue({ ...approach, laneCount: 3 }, road, 55)).toBeUndefined()
+    expect(roadCue(approach, detectMarkings(frame([-1.2, 1.2]), true)!, 55)).toBeUndefined()
+  })
+
+  it('never treats an exit side or a valid-only lane as a recommendation', () => {
+    const road = detectMarkings(frame([-3.6, -1.2, 1.2]), true)!
+    const noLanes = { ...next, lanes: undefined }
+    expect(roadCue({ ...approach, next: noLanes }, road, 55)).toMatchObject({ highlight: false, side: 'left' })
+    const validOnly = { ...next, lanes: next.lanes!.map(lane => ({ ...lane, recommended: false })) }
+    expect(roadCue({ ...approach, next: validOnly }, road, 55)).toBeUndefined()
+    expect(roadCue({ ...approach, next: { ...next, roundabout: 'enter' } }, road, 55)).toBeUndefined()
+  })
+
+  it('removes paint on stale GPS, weak accuracy, off-course travel or rerouting', () => {
+    const origin = { lat: 3.15, lon: 101.7, name: 'Start' }
+    const destination = { ...origin, name: 'End', lat: 3.151 }
+    const route: Route = { origin, destination, points: [origin, destination], maneuvers: [next],
+      meters: 111, seconds: 10, distances: [0, 111] }
+    const fix = { ...origin, accuracy: 4, timestamp: 1000, speed: 10, heading: 0 }
+    const nav = { route, position: origin, fix, progress: 0, fixTimestamp: 1000, rerouting: false }
+    expect(reliablePosition(nav, 2000)).toBe(true)
+    expect(reliablePosition(nav, 4100)).toBe(false)
+    expect(reliablePosition({ ...nav, fix: { ...fix, accuracy: 30 } }, 2000)).toBe(false)
+    expect(reliablePosition({ ...nav, fix: { ...fix, heading: 90 } }, 2000)).toBe(false)
+    expect(reliablePosition({ ...nav, rerouting: true }, 2000)).toBe(false)
+  })
+})
